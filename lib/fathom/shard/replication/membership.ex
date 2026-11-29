@@ -96,8 +96,15 @@ defmodule Fathom.Shard.Replication.Membership do
     # is standing right there.
     case resolve() do
       {:ok, desired} ->
+        # MONITOR BEFORE STARTING (audit 2026-11-28 #11). Monitoring after `apply_set!` left a window in
+        # which the supervisor could die with no monitor yet: its shippers died with it, and a later
+        # `whereis` found the restarted (empty) supervisor or nothing, so no DOWN ever came for the one
+        # that held them. Monitoring a process that is already dead delivers its DOWN at once, so
+        # every death after this line is seen, whenever it happens.
+        sup_ref = monitor_shippers_supervisor()
         apply_set!(desired)
-        {:ok, %{current: desired, sup_ref: monitor_shippers_supervisor()}, {:continue, :schedule}}
+        if is_nil(sup_ref), do: send(self(), {:resupervise, 0})
+        {:ok, %{current: desired, sup_ref: sup_ref}, {:continue, :schedule}}
 
       {:refused, reason} ->
         {:stop, boot_error(reason)}
@@ -141,24 +148,73 @@ defmodule Fathom.Shard.Replication.Membership do
     {:noreply, %{state | sup_ref: nil}}
   end
 
+  # `sup_ref` stays `nil` (no monitor at all) only until a supervisor is found; a missing one is retried
+  # without end, slowly after the first five seconds (audit 2026-11-28 #11: this used to give up for
+  # good after 100 tries, leaving a node whose supervisor came back later with dead published shippers
+  # and no monitor to notice).
   def handle_info({:resupervise, attempt}, state) do
     case Process.whereis(Fleet.shippers_supervisor()) do
-      nil when attempt < 100 ->
-        Process.send_after(self(), {:resupervise, attempt + 1}, 50)
-        {:noreply, state}
-
       nil ->
-        Logger.error("replication: the shipper supervisor did not come back; giving up")
+        if attempt == 100,
+          do:
+            Logger.error(
+              "replication: the shipper supervisor did not come back within 5 s; still retrying"
+            )
+
+        Process.send_after(
+          self(),
+          {:resupervise, attempt + 1},
+          if(attempt < 100, do: 50, else: 1_000)
+        )
+
         {:noreply, state}
 
-      _pid ->
-        for {node_key, host, port} <- state.current do
-          name = shipper_name(node_key, host, port)
-          if Process.whereis(name) == nil, do: Fleet.start_shipper!(name, host, port)
+      sup ->
+        # Monitored BEFORE any shipper is started into it (see `init/1`), so a second death mid-loop
+        # delivers its DOWN. A death mid-loop also makes `start_shipper!` exit `:noproc`, which is
+        # caught: that DOWN is already queued and runs the next resupervise.
+        ref = Process.monitor(sup)
+        state = %{state | sup_ref: ref}
+
+        try do
+          start_all!(state.current)
+        catch
+          :exit, _ -> :ok
         end
 
-        {:noreply, %{state | sup_ref: monitor_shippers_supervisor()}}
+        # Every published name must now be a child of THIS supervisor. A name still registered to a
+        # shipper of the dead one (it dies asynchronously from the link signal) would make
+        # `start_shipper!` answer `:already_started` with a process that is about to vanish; try again.
+        if shippers_under?(sup, state.current) do
+          {:noreply, state}
+        else
+          Process.send_after(self(), {:resupervise, attempt + 1}, 50)
+          {:noreply, state}
+        end
     end
+  end
+
+  defp shippers_under?(sup, current) do
+    children = for {_, pid, _, _} <- DynamicSupervisor.which_children(sup), is_pid(pid), do: pid
+
+    Enum.all?(current, fn {node_key, host, port} ->
+      Process.whereis(shipper_name(node_key, host, port)) in children
+    end)
+  catch
+    :exit, _ -> false
+  end
+
+  # Start EVERY desired shipper. `Fleet.start_shipper!/3` answers the existing pid for a name that is
+  # already running, so this is idempotent, and it must not consult `Fleet.running/0`: that is the
+  # PUBLISHED list (`:persistent_term`), which a crashed Membership leaves standing, so a restarted
+  # `init/1` saw every desired name "running" and started nothing while their processes were dead
+  # (audit 2026-11-28 #10).
+  defp start_all!(entries) do
+    for {node_key, host, port} <- entries do
+      Fleet.start_shipper!(shipper_name(node_key, host, port), host, port)
+    end
+
+    :ok
   end
 
   defp monitor_shippers_supervisor do
@@ -332,14 +388,15 @@ defmodule Fathom.Shard.Replication.Membership do
   # a different address may be a different disk, and an unknown position is reset-and-seeded.
   defp apply_set!(desired) do
     running = Fleet.running()
-    running_names = MapSet.new(running, &elem(&1, 3))
 
     named =
       Enum.map(desired, fn {node_key, host, port} ->
         {node_key, host, port, shipper_name(node_key, host, port)}
       end)
 
-    for {_node_key, host, port, name} <- named, not MapSet.member?(running_names, name) do
+    # Every desired name is started, not only those absent from the published list (audit 2026-11-28
+    # #10): the published list survives a Membership crash, so "published" never meant "alive".
+    for {_node_key, host, port, name} <- named do
       Fleet.start_shipper!(name, host, port)
     end
 
