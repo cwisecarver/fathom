@@ -101,18 +101,31 @@ defmodule Fathom.Migrator.ReconcileJob do
   defp rollout_to_watermark do
     deadline = System.monotonic_time(:millisecond) + budget_ms()
     chunk = batch_size()
-    {:ok, rollout_loop(chunk, watermark(), deadline, 0)}
+
+    # Buildability depends only on (version, HEAD) and each ask reads the whole release chain under
+    # `FOR SHARE` (audit 2026-11-28 #19), so it is asked ONCE per run and handed to every chunk.
+    # `rollout/2` ignores it if HEAD moved meanwhile.
+    unbuildable =
+      case Migrator.head() do
+        0 -> nil
+        head -> Migrator.unbuildable_versions(head)
+      end
+
+    {:ok, rollout_loop(chunk, watermark(), deadline, 0, unbuildable)}
   end
 
-  defp rollout_loop(chunk, watermark, deadline, total) do
+  defp rollout_loop(chunk, watermark, deadline, total, unbuildable) do
     # Time never blocks the first chunk (a zero budget must not starve the rollout); the watermark
     # gates every chunk, so a backlog already at the mark adds nothing.
     if (total > 0 and System.monotonic_time(:millisecond) >= deadline) or
          live_migration_jobs() >= watermark do
       total
     else
-      {:ok, n} = Migrator.rollout(chunk)
-      if n < chunk, do: total + n, else: rollout_loop(chunk, watermark, deadline, total + n)
+      {:ok, n} = Migrator.rollout(chunk, unbuildable: unbuildable)
+
+      if n < chunk,
+        do: total + n,
+        else: rollout_loop(chunk, watermark, deadline, total + n, unbuildable)
     end
   end
 

@@ -1300,9 +1300,14 @@ defmodule Fathom.Migrator do
   Enqueues a migration job for up to `limit` shards still behind HEAD, hottest
   first (the rollout sweep). Per-shard uniqueness de-dups against the lazy path and
   earlier sweeps. Returns `{:ok, enqueued_count}`.
+
+  `opts[:unbuildable]` is a `{head, versions}` pair from `unbuildable_versions/1`: a caller that
+  sweeps in several chunks (`ReconcileJob`) asks once per run and hands the answer back, because the
+  verdict depends only on `(version, head)` and each ask reads the whole release chain
+  (audit 2026-11-28 #19). It is used only while it still names the current HEAD.
   """
-  @spec rollout(pos_integer()) :: {:ok, non_neg_integer()}
-  def rollout(limit \\ 100) do
+  @spec rollout(pos_integer(), keyword()) :: {:ok, non_neg_integer()}
+  def rollout(limit \\ 100, opts \\ []) do
     case head() do
       0 ->
         {:ok, 0}
@@ -1313,20 +1318,12 @@ defmodule Fathom.Migrator do
         # 2026-11-22 #14). `run/3`'s pre-flight cancels each such shard as `unknown_version`, a
         # cancelled job is not a live state, and so the same hottest-first shards were offered and
         # cancelled again on every chunk of every run: the loop never saw a short chunk, the watermark
-        # never filled, and the buildable tail behind them was starved. Buildability is a property of
-        # (version, HEAD), so it is asked once per stale version, with the same function the
-        # pre-flight uses; a shard that CAN jump a yanked version (`skippable_yanked/2`) stays in.
+        # never filled, and the buildable tail behind them was starved.
         unbuildable =
-          head
-          |> Directory.stale_versions()
-          |> Enum.reject(&Fathom.Migrator.ShardMigration.chain_buildable?(&1, head))
-
-        if unbuildable != [] do
-          Fathom.LogLimiter.log(:rollout_unbuildable, :warning, fn ->
-            "rollout: shards at version(s) #{inspect(unbuildable)} have no buildable chain to " <>
-              "HEAD #{head} (a yanked or unreleased intermediate); not enqueuing them"
-          end)
-        end
+          case Keyword.get(opts, :unbuildable) do
+            {^head, versions} -> versions
+            _ -> elem(unbuildable_versions(head), 1)
+          end
 
         count =
           head
@@ -1338,6 +1335,44 @@ defmodule Fathom.Migrator do
 
         {:ok, count}
     end
+  end
+
+  @doc """
+  The stale versions whose chain to `head` cannot be built, as `{head, versions}` (the pair
+  `rollout/2` accepts back as `opts[:unbuildable]`).
+
+  Buildability is a property of (version, HEAD), so it is asked once per stale version, with the same
+  function the pre-flight uses (`ShardMigration.chain_buildable?/2`); a shard that CAN jump a yanked
+  version (`skippable_yanked/2`) stays in. A non-empty answer is REPORTED here, once per ask: a
+  `[:fathom, :migrator, :unbuildable_chain]` event per version (the metric documented as THE signal for
+  a permanently non-converging shard, whose only other producer is a job cancelling, which the
+  selection filter now prevents on a default fleet; audit 2026-11-28 #18) and a rate-limited warning.
+  """
+  @spec unbuildable_versions(pos_integer()) :: {pos_integer(), [non_neg_integer()]}
+  def unbuildable_versions(head) do
+    unbuildable =
+      head
+      |> Directory.stale_versions()
+      |> Enum.reject(&Fathom.Migrator.ShardMigration.chain_buildable?(&1, head))
+
+    for version <- unbuildable do
+      :telemetry.execute([:fathom, :migrator, :unbuildable_chain], %{count: 1}, %{
+        shard_id: nil,
+        target: head,
+        missing: nil,
+        version: version,
+        source: :rollout
+      })
+    end
+
+    if unbuildable != [] do
+      Fathom.LogLimiter.log(:rollout_unbuildable, :warning, fn ->
+        "rollout: shards at version(s) #{inspect(unbuildable)} have no buildable chain to " <>
+          "HEAD #{head} (a yanked or unreleased intermediate); not enqueuing them"
+      end)
+    end
+
+    {head, unbuildable}
   end
 
   @doc """

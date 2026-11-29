@@ -89,6 +89,55 @@ defmodule Fathom.Migrator.RolloutTest do
       assert Directory.count_laggards(3) == 5
     end
 
+    # Audit 2026-11-28 #18. The #14 filter keeps the unbuildable shards out of the selection, so the job
+    # that used to cancel them (the only producer of `[:fathom, :migrator, :unbuildable_chain]`) never
+    # runs, and on a default fleet (migrate-on-touch off) the metric documented as THE signal for a
+    # permanently non-converging shard stayed at 0 through exactly that event. The sweep reports it.
+    #
+    # Audit 2026-11-28 #19. Each ask reads the whole release chain under FOR SHARE, and the reconcile run
+    # asked on every chunk (about ten per run). It asks once per run: one event per unbuildable version
+    # per RUN, however many chunks the run took.
+    test "the sweep reports unbuildable versions once per run, however many chunks it takes (#18, #19)" do
+      dm = "INSERT INTO django_migrations (app, name, applied) VALUES "
+      {:ok, _} = Migrator.release(1, "v1", [], 1)
+      {:ok, _} = Migrator.release(2, "v2", [dm <> "('app', '0002', 'now')"], 2)
+      {:ok, _} = Migrator.release(3, "v3", [dm <> "('app', '0003', 'now')"], 3)
+      :ok = Migrator.yank(2)
+
+      for n <- 1..6 do
+        id = "chunk_#{n}"
+        {:ok, _} = resolve_flushed(id)
+        {:ok, _} = Directory.cutover(id, 2)
+      end
+
+      {:ok, _} = resolve_flushed("doomed")
+      {:ok, _} = Directory.cutover("doomed", 1)
+
+      test = self()
+
+      :telemetry.attach(
+        "rollout-unbuildable-#{inspect(self())}",
+        [:fathom, :migrator, :unbuildable_chain],
+        fn _, m, meta, _ -> send(test, {:unbuildable, m, meta}) end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach("rollout-unbuildable-#{inspect(test)}") end)
+
+      # Six buildable laggards in chunks of 2: three chunks, one ask.
+      Env.put!(:reconcile_batch_size, 2)
+      Env.put!(:reconcile_watermark, 1_000)
+      assert :ok = perform_job(ReconcileJob, %{})
+      assert length(all_enqueued(worker: ShardMigrationJob)) == 6
+
+      assert_received {:unbuildable, %{count: 1}, %{version: 1, target: 3, source: :rollout}}
+      refute_received {:unbuildable, _, _}, "the run asked once per chunk, not once per run"
+
+      # The direct sweep reports too (the same answer for the same (version, HEAD)).
+      assert {:ok, 0} = Migrator.rollout()
+      assert_received {:unbuildable, %{count: 1}, %{version: 1, target: 3, source: :rollout}}
+    end
+
     # The same filter must not strand a shard that CAN jump a yanked version: v2 walked back before
     # v3 was captured is skippable, so v1 -> v3 is buildable and v1 shards stay in the selection.
     test "a yanked version that is skippable does not hide the shards below it (#14)" do
