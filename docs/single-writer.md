@@ -254,6 +254,11 @@ on everywhere that self-lapse only costs the node its writes for as long as the 
 `SKEW_DEFER_TO_STEAL_WATCH=true` replaces it with an alarm (`clock lags the store`, once per episode).
 It is opt-in because one node cannot see the other nodes' watch width: a fleet where any node has the
 watch off or narrower than `ttl + steal_margin` can steal from a lagging owner that is still writing.
+The same holds for a fleet whose `SHARD_LEASE_TTL_MS` or steal margin differs between nodes: each stealer
+sizes its watch from its own values, so a peer with a shorter TTL steals before the lagging owner's writes
+stop (audit 2026-11-28 #7). The boot check cannot see that, so it only warns; keep both uniform, and roll a
+TTL change out with the setting off. (The robust fix, carrying the owner's TTL in the heartbeat body so a
+stealer waits `max(own window, owner_ttl + steal_margin)`, crosses a mixed-version fleet and is not built.)
 
 **What softens it today.** `Fathom.Shards.checkout` **holds + retries** a `{:held}` from a *crashed*
 owner (heartbeat frozen and aging out within the budget) for `:crash_failover_hold_ms` (default `5s`,

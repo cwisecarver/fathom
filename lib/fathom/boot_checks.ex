@@ -744,6 +744,23 @@ defmodule Fathom.BootChecks do
               "SKEW_DEFER_TO_STEAL_WATCH (audit 2026-11-22 #3, docs/single-writer.md)."
     end
 
+    if Application.get_env(:fathom, :env) == :prod and
+         Application.get_env(:fathom, :skew_defer_to_steal_watch, false) == true do
+      # What this node CAN'T check (audit 2026-11-28 #7). Each stealer sizes its watch from its OWN
+      # `lease_ttl_ms + steal_margin_ms`, and the owner's ack window from the owner's. `:steal_watch_ms`
+      # has no env knob, so the check above always passes in prod; the setting that really differs
+      # between nodes is SHARD_LEASE_TTL_MS, which it never sees. A peer with a shorter TTL steals
+      # earlier than this node's writes stop, and the writes in between are quarantined.
+      Logger.warning(
+        "config warning: SKEW_DEFER_TO_STEAL_WATCH is on. It is safe only while SHARD_LEASE_TTL_MS " <>
+          "and the steal margin are IDENTICAL on every node (this node: ttl " <>
+          "#{Fathom.Shard.Storage.lease_ttl_ms()} ms, steal margin " <>
+          "#{Fathom.Shard.Storage.steal_margin_ms()} ms) and every node runs the steal watch; a peer " <>
+          "with a shorter TTL can steal from this node while it is still writing. Roll a TTL change " <>
+          "out with the setting off (audit 2026-11-28 #7, docs/single-writer.md)."
+      )
+    end
+
     nil
   end
 

@@ -676,9 +676,18 @@ defmodule Fathom.BootSecurityGuardsTest do
       end
     end
 
-    # On with the watch wide enough: boots.
+    # On with the watch wide enough: boots, but says what it cannot check (audit 2026-11-28 #7). The
+    # watch width above is THIS node's; each stealer sizes its own from its own TTL, and
+    # SHARD_LEASE_TTL_MS is the knob that really differs between nodes.
     Env.put!(:steal_watch_ms, wide)
-    assert Fathom.BootChecks.check_skew_defer_to_steal_watch!() == nil
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert Fathom.BootChecks.check_skew_defer_to_steal_watch!() == nil
+      end)
+
+    assert log =~ "SKEW_DEFER_TO_STEAL_WATCH is on"
+    assert log =~ "SHARD_LEASE_TTL_MS"
 
     # And prod-only, like every sibling guard.
     Env.put!(:steal_watch_ms, 0)
