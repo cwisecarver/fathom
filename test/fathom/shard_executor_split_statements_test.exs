@@ -247,4 +247,72 @@ defmodule Fathom.ShardExecutorSplitStatementsTest do
              )
     end
   end
+
+  describe "a numbered parameter ends where SQLite ends it (audit 2026-11-28 #1)" do
+    # `?NNN` is a complete token at its last digit, so the `$` after `?1` starts a TCL-style variable
+    # that swallows quotes. The splitter used to read `1$a(` as an identifier tail, opened a string at
+    # the swallowed `'`, and saw one fragment where SQLite ran several. CREATE VIRTUAL TABLE module
+    # arguments accept any token sequence and EXPLAIN prepares without the module, so the shape is
+    # valid SQL, and the earlier differential fuzz (random tokens inside SELECTs) never reached it.
+    @hidden "EXPLAIN CREATE VIRTUAL TABLE v USING nosuch(a ?1$a(')); CREATE TABLE evil(x); PRAGMA user_version=99; SELECT $b(')"
+
+    test "statements after `?1$a(` are still seen" do
+      stmts = split(@hidden)
+      assert "CREATE TABLE evil(x)" in stmts
+      assert "PRAGMA user_version=99" in stmts
+    end
+
+    test "every spelling of the digits, and a BOM between, behaves the same" do
+      for num <- ["?1", "?12", "?0", "?999"], sep <- ["", "\uFEFF"] do
+        stmts = split("SELECT x #{num}#{sep}$a('); CREATE TABLE evil(x); SELECT $b(')")
+        assert "CREATE TABLE evil(x)" in stmts, inspect({num, sep})
+      end
+    end
+
+    test "digits that are NOT a numbered parameter still continue an identifier" do
+      # `t1$x(...)` and `ab12$y(` are identifiers followed by a real string literal.
+      assert ["SELECT 1 FROM t1$x('a b;' TEXT)", "SELECT 2"] =
+               split("SELECT 1 FROM t1$x('a b;' TEXT); SELECT 2")
+
+      assert ["SELECT ab12$y('a;b')", "SELECT 2"] = split("SELECT ab12$y('a;b'); SELECT 2")
+      # `?` inside a quoted string is not a parameter.
+      assert ["SELECT '?1'$a('x;y')", "SELECT 2"] = split("SELECT '?1'$a('x;y'); SELECT 2")
+    end
+
+    test "differential against SQLite: a statement SQLite runs is a fragment the gate sees" do
+      # The property the splitter exists for, checked against the engine over module-argument scripts
+      # (the one context where every tokenizer divergence is valid SQL). Seeded, so a failure replays.
+      pieces =
+        ~w|?1 ?23 ?1$a( ?7$z( $a( $b( ' " ) ( [ ] ` /* */ -- x 1 _ :n @n #n $ ,| ++
+          [" ", "\n", "\uFEFF", "?"]
+
+      :rand.seed(:exsss, {11, 28, 2026})
+
+      {:ok, conn} = Exqlite.Sqlite3.open(":memory:")
+      :ok = Exqlite.Sqlite3.execute(conn, "CREATE TABLE m(x)")
+
+      violations =
+        for _ <- 1..20_000, reduce: [] do
+          acc ->
+            rnd = fn -> Enum.map_join(1..:rand.uniform(7), fn _ -> Enum.random(pieces) end) end
+
+            script =
+              "EXPLAIN CREATE VIRTUAL TABLE v USING q(a #{rnd.()});INSERT INTO m VALUES(1);SELECT #{rnd.()}"
+
+            :ok = Exqlite.Sqlite3.execute(conn, "DELETE FROM m")
+            _ = Exqlite.Sqlite3.execute(conn, script)
+            {:ok, st} = Exqlite.Sqlite3.prepare(conn, "SELECT count(*) FROM m")
+            {:row, [n]} = Exqlite.Sqlite3.step(conn, st)
+            :ok = Exqlite.Sqlite3.release(conn, st)
+
+            seen? = Enum.any?(split(script), &String.starts_with?(&1, "INSERT INTO m"))
+            if n > 0 and not seen?, do: [script | acc], else: acc
+        end
+
+      Exqlite.Sqlite3.close(conn)
+
+      assert violations == [],
+             "SQLite ran a statement the splitter hid: #{inspect(Enum.take(violations, 3))}"
+    end
+  end
 end

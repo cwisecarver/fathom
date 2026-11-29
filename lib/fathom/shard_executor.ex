@@ -1608,6 +1608,12 @@ defmodule Fathom.ShardExecutor do
   # nothing or a non-identifier character means it was a space (the `$` starts a variable); an
   # identifier character means it belonged to that identifier. Found by the security review of this
   # fix: `SELECT <BOM>$a('); CREATE TABLE evil(x); SELECT $b(')` hid the middle statement.
+  #
+  # The other exception is a numbered parameter: `?` followed by digits is a complete token (SQLite's
+  # `CC_VARNUM` ends at the last digit and does not absorb an identifier character), so in `?1$a(')`
+  # the `$` starts a TCL-style variable even though the last byte is a digit. Getting that wrong hides
+  # statements behind `EXPLAIN CREATE VIRTUAL TABLE v USING m(a ?1$a(')); ...; SELECT $b(')`, whose
+  # module arguments accept any token sequence (audit 2026-11-28 #1; measured on exqlite's SQLite).
   defp id_tail?(<<>>), do: false
 
   defp id_tail?(acc)
@@ -1616,7 +1622,22 @@ defmodule Fathom.ShardExecutor do
 
   defp id_tail?(acc) do
     c = :binary.last(acc)
-    c in ?a..?z or c in ?A..?Z or c in ?0..?9 or c == ?_ or c == ?$ or c >= 0x80
+
+    (c in ?a..?z or c in ?A..?Z or c in ?0..?9 or c == ?_ or c == ?$ or c >= 0x80) and
+      not numbered_parameter_end?(acc, byte_size(acc))
+  end
+
+  # True when `acc[0, size)` ends in `?` + one or more ASCII digits. Scans back over the digits only.
+  defp numbered_parameter_end?(acc, size), do: numbered_parameter_end?(acc, size, 0)
+
+  defp numbered_parameter_end?(_acc, 0, _digits), do: false
+
+  defp numbered_parameter_end?(acc, size, digits) do
+    case :binary.at(acc, size - 1) do
+      d when d in ?0..?9 -> numbered_parameter_end?(acc, size - 1, digits + 1)
+      ?? -> digits > 0
+      _ -> false
+    end
   end
 
   # What follows the sigil of an SQLite variable, mirroring `sqlite3GetToken`'s CC_DOLLAR/CC_VARALPHA
