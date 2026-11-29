@@ -241,20 +241,26 @@ defmodule Fathom.Migrator.RevertJob do
   # is not a landing site either: restoring it would move the shard to a version newer than the
   # fleet asked for, which is not a revert.
   #
-  # A RETRY AFTER THE CUTOVER ALREADY LANDED is the one case that goes back UP (audit 2026-11-22 #8).
-  # The first attempt of a chain-jump revert (live v3, retained v1, asked for v2) lands on v1 and its
-  # cutover records `retained_version = 3` (the version it came FROM). If the job then dies before
-  # the ack (a Postgres blip on the climb's `Oban.insert`, a deploy kill, Lifeline), the retry saw a
-  # retained version ABOVE the target, so it recomputed the landing as v2, missed the completed-revert
-  # no-op, tried to restore a `<shard>@2` that never existed, and QUARANTINED a correctly reverted
-  # shard (a false `revert_no_retained_version` alarm in the middle of an emergency revert). The
-  # evidence a prior attempt landed is: the directory is BELOW the target and the retained version is
-  # ABOVE it. Then the landing is where the shard already is, which takes the `:ok` no-op branch and
-  # re-enqueues the climb.
+  # A RETRY AFTER THE CUTOVER ALREADY LANDED goes the other way (audit 2026-11-22 #8, completed by
+  # audit 2026-11-28 #3). The first attempt of a chain-jump revert (live v3, retained v1, asked for v2)
+  # lands on v1 and its cutover records `retained_version = 3` (the version it came FROM). If the job
+  # then dies before the ack (a Postgres blip on the climb's `Oban.insert`, a deploy kill, Lifeline),
+  # the retry saw a retained version ABOVE the target, so it recomputed the landing as v2, missed the
+  # completed-revert no-op, tried to restore a `<shard>@2` that never existed, and QUARANTINED a
+  # correctly reverted shard.
+  #
+  # The evidence a prior attempt landed is that the directory is NOT ABOVE the target: a shard at or
+  # below it has nothing left to revert, and the landing is where it already is, which takes the `:ok`
+  # no-op branch and (re-)enqueues the climb idempotently (`climb_back/3`, a unique job). The first
+  # version of this required `retained > target` as well, which is only true until the forward climb
+  # runs, and the climb is a different worker that has the whole Lifeline rescue window (60 min or
+  # more) to land. Then the shard sits at v2 with `retained_version = 1`, the retry matched the
+  # `r < to_version` clause, returned 1, cancelled the climb's retirement and ran a full revert v2 ->
+  # v1: with `force: true` (the operator's re-issue, and what `retarget_inflight_reverts` writes into
+  # in-flight rows) every write made on v2 since the climb was discarded from live.
   defp landing_version(shard_id, to_version) do
     case directory_versions(shard_id) do
-      {live, r}
-      when is_integer(live) and is_integer(r) and live < to_version and r > to_version ->
+      {live, _r} when is_integer(live) and live <= to_version ->
         live
 
       {_live, r} when is_integer(r) and r < to_version ->

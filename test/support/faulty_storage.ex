@@ -675,8 +675,21 @@ defmodule Fathom.Test.FaultyStorage do
     Local.restore(shard_id, version, expected_etag)
   end
 
+  # `:faulty_drop_version` is a 2-arity function (shard id, version) returning `:pass` or the result to
+  # answer instead, so a test can fail a retirement's drop.
   @impl true
-  def drop_version(shard_id, version), do: Local.drop_version(shard_id, version)
+  def drop_version(shard_id, version) do
+    case Application.get_env(:fathom, :faulty_drop_version) do
+      fun when is_function(fun, 2) ->
+        case fun.(shard_id, version) do
+          :pass -> Local.drop_version(shard_id, version)
+          result -> result
+        end
+
+      _ ->
+        Local.drop_version(shard_id, version)
+    end
+  end
 
   @impl true
   def version_present?(shard_id, version), do: Local.version_present?(shard_id, version)
@@ -776,8 +789,21 @@ defmodule Fathom.Test.FaultyStorage do
   @impl true
   def drop_snapshot(shard_id, snapshot_id), do: Local.drop_snapshot(shard_id, snapshot_id)
 
+  # `:faulty_purge_shard` is a 1-arity function handed the shard id, returning `:pass` (delegate) or the
+  # result to answer instead (e.g. `{:error, :boom}`), so a test can fail the purge of ONE shard.
   @impl true
-  def purge_shard(shard_id), do: Local.purge_shard(shard_id)
+  def purge_shard(shard_id) do
+    case Application.get_env(:fathom, :faulty_purge_shard) do
+      fun when is_function(fun, 1) ->
+        case fun.(shard_id) do
+          :pass -> Local.purge_shard(shard_id)
+          result -> result
+        end
+
+      _ ->
+        Local.purge_shard(shard_id)
+    end
+  end
 
   @impl true
   def any_shard_object?(shard_id) do

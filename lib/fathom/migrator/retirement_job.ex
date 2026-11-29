@@ -44,6 +44,8 @@ defmodule Fathom.Migrator.RetirementJob do
 
   import Ecto.Query, only: [from: 2]
 
+  require Logger
+
   alias Fathom.Directory
   alias Fathom.Shard.Storage
 
@@ -89,7 +91,7 @@ defmodule Fathom.Migrator.RetirementJob do
   def timeout(_job), do: :timer.minutes(50)
 
   @impl Oban.Worker
-  def perform(%Oban.Job{args: %{"shard_id" => shard_id, "version" => version}}) do
+  def perform(%Oban.Job{args: %{"shard_id" => shard_id, "version" => version}} = job) do
     cond do
       # The version is LIVE again — a revert restored it after this drop was scheduled
       # (expert review #22). Its retained copy is the fleet's recovery point, not
@@ -121,7 +123,7 @@ defmodule Fathom.Migrator.RetirementJob do
         {:cancel, :revert_in_flight}
 
       true ->
-        drop_and_forget(shard_id, version)
+        drop_and_forget(shard_id, version, job)
     end
   end
 
@@ -136,10 +138,32 @@ defmodule Fathom.Migrator.RetirementJob do
   # point's record while the object itself survives — a revert that would have worked is then
   # refused. Storage first: if the drop fails the object is still there and the column is still
   # true, so the order is the one where a partial failure leaves a consistent pair.
-  defp drop_and_forget(shard_id, version) do
-    with :ok <- Storage.drop_version(shard_id, version) do
-      _ = Directory.clear_retained_version(shard_id, version)
-      :ok
+  #
+  # A FAILED LAST ATTEMPT RE-ARMS INSTEAD OF DISCARDING (audit 2026-11-28 #15). The sweep can only
+  # re-drive a shard's CURRENT `retained_version` (`Directory.retirement_overdue/2` keys on the
+  # column, and every cutover overwrites it), so an OLDER version's retirement that ends terminally (a
+  # brownout past ten hours, a permanent 403) was never named again and its full tenant copy leaked
+  # until the tenant was deleted. Two releases inside a week is routine, and a rollout schedules all
+  # its retirements for the same hours, so one long brownout exhausts many at once. The re-armed job is
+  # due after the retention window again, and a permanent failure is loud (`Logger.error`), not an
+  # immortal silent job.
+  defp drop_and_forget(shard_id, version, %Oban.Job{attempt: attempt, max_attempts: max}) do
+    case Storage.drop_version(shard_id, version) do
+      :ok ->
+        _ = Directory.clear_retained_version(shard_id, version)
+        :ok
+
+      error ->
+        if attempt >= max do
+          Logger.error(
+            "retirement of #{shard_id}@#{version} failed #{attempt} times (#{inspect(error)}); " <>
+              "re-arming it for the next retention window so the copy is not leaked"
+          )
+
+          rearm(shard_id, version)
+        end
+
+        error
     end
   end
 

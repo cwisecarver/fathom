@@ -192,6 +192,37 @@ defmodule Fathom.Migrator.ShardMigrationJobTest do
     refute File.exists?(Path.join(remote_dir(), "#{shard}@1.db"))
   end
 
+  # Audit 2026-11-28 #15. The re-drive sweep can only name a shard's CURRENT `retained_version`, so an
+  # older version's retirement that ended terminally leaked its copy for ever. A FAILED LAST attempt
+  # must schedule a fresh retirement; earlier failures leave the retry to Oban's backoff.
+  test "RetirementJob re-arms itself when its last attempt fails to drop the copy", %{
+    shard: shard
+  } do
+    seed_v1!(shard)
+    :ok = Storage.retain(shard, 1)
+    {:ok, _} = Directory.cutover(shard, 2)
+    Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+    Env.put!(:faulty_drop_version, fn _id, _v -> {:error, :brownout} end)
+
+    args = %{"shard_id" => shard, "version" => 1}
+
+    # An ordinary failed attempt: Oban retries it, nothing is re-armed.
+    capture_log(fn ->
+      assert {:error, :brownout} = perform_job(RetirementJob, args, attempt: 3)
+    end)
+
+    refute_enqueued(worker: RetirementJob, args: args)
+
+    # The last attempt (max_attempts 10) would be discarded: a fresh job takes its place.
+    log =
+      capture_log(fn ->
+        assert {:error, :brownout} = perform_job(RetirementJob, args, attempt: 10)
+      end)
+
+    assert_enqueued(worker: RetirementJob, args: args)
+    assert log =~ "re-arming"
+  end
+
   # Expert review #22: the drop must skip a version the directory shows LIVE — a revert
   # restored it after this retirement was scheduled, and its retained copy is the
   # recovery point the next revert restores from, not garbage.
@@ -587,6 +618,46 @@ defmodule Fathom.Migrator.ShardMigrationJobTest do
     assert File.read!(Path.join(remote_dir(), "#{shard}@3.db")) == retained_v3
 
     assert_enqueued(worker: ShardMigrationJob, args: %{"shard_id" => shard, "target" => 2})
+  end
+
+  # Audit 2026-11-28 #3. The test above clears the climb before the retry, so it only covers the half
+  # of the window where the climb has NOT run. The climb is a different worker and has the whole
+  # Lifeline rescue window to land first: then the shard is live at v2 with `retained_version = 1`, and
+  # the retry matched the `r < to_version` rule, returned 1, and ran a FULL revert v2 -> v1. With
+  # `force: true` (the operator's re-issue) every write made on v2 since the climb vanished from live.
+  test "a chain-jump revert retried AFTER its climb landed leaves the shard on the target, untouched",
+       %{shard: shard} do
+    seed_v1!(shard)
+    :ok = Storage.retain(shard, 1)
+    seed_v1!(shard, 3, "bob-on-v3")
+    live = Path.join(remote_dir(), "#{shard}.db")
+    {:ok, _} = Directory.cutover(shard, 3, 1)
+
+    capture_log(fn ->
+      assert :ok = perform_job(RevertJob, %{"shard_id" => shard, "to_version" => 2}, attempt: 1)
+    end)
+
+    # The climb ran while the RevertJob sat un-acked: live is v2 with a row only v2 has, and the
+    # cutover recorded @1 as what it retained.
+    Oban.Job |> Fathom.Repo.delete_all()
+    seed_v1!(shard, 2, "carol-on-v2")
+    {:ok, _} = Directory.cutover(shard, 2, 1)
+    assert object_facts(live) == {2, ["carol-on-v2"]}, "fixture: the climb did not land"
+
+    capture_log(fn ->
+      assert :ok =
+               perform_job(
+                 RevertJob,
+                 %{"shard_id" => shard, "to_version" => 2, "force" => true},
+                 attempt: 2
+               )
+    end)
+
+    assert {:ok, %{schema_version: 2, status: "active", retained_version: 1}} =
+             Directory.get(shard)
+
+    assert object_facts(live) == {2, ["carol-on-v2"]},
+           "the retry reverted a shard whose climb had already landed and discarded its writes"
   end
 
   # Round-2 #30: a RevertJob dying between the cutover and the Oban ack retries with
