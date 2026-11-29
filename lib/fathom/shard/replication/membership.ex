@@ -103,7 +103,12 @@ defmodule Fathom.Shard.Replication.Membership do
         # every death after this line is seen, whenever it happens.
         sup_ref = monitor_shippers_supervisor()
         apply_set!(desired)
-        if is_nil(sup_ref), do: send(self(), {:resupervise, 0})
+        # ALWAYS verify once, not only when the supervisor was missing: a restarted Membership can
+        # start into a supervisor whose previous shippers are still dying from the link signal, and
+        # `start_shipper!` answers `:already_started` with a process about to vanish (CI, OTP 29, the
+        # #10 test). The resupervise handler checks every name is a child of the CURRENT supervisor
+        # and retries until it is.
+        send(self(), {:resupervise, 0})
         {:ok, %{current: desired, sup_ref: sup_ref}, {:continue, :schedule}}
 
       {:refused, reason} ->
@@ -173,6 +178,9 @@ defmodule Fathom.Shard.Replication.Membership do
         # Monitored BEFORE any shipper is started into it (see `init/1`), so a second death mid-loop
         # delivers its DOWN. A death mid-loop also makes `start_shipper!` exit `:noproc`, which is
         # caught: that DOWN is already queued and runs the next resupervise.
+        # One monitor at a time: a repeat pass (init's verification, or a retry) must not leave the
+        # previous ref behind, whose DOWN would match no `handle_info` clause.
+        if state.sup_ref, do: Process.demonitor(state.sup_ref, [:flush])
         ref = Process.monitor(sup)
         state = %{state | sup_ref: ref}
 
