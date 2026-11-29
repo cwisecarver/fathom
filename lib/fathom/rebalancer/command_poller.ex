@@ -215,7 +215,7 @@ defmodule Fathom.Rebalancer.CommandPoller do
 
   defp run_batch(commands) do
     @task_supervisor
-    |> Task.Supervisor.async_stream_nolink(commands, &execute/1,
+    |> Task.Supervisor.async_stream_nolink(commands, &execute_if_pending/1,
       max_concurrency: concurrency(),
       timeout: task_timeout(),
       on_timeout: :kill_task
@@ -243,6 +243,20 @@ defmodule Fathom.Rebalancer.CommandPoller do
     :exit, reason ->
       Logger.warning("command poller tick exited: #{inspect(reason)}")
       0
+  end
+
+  # Execute only a command that is STILL pending (audit 2026-11-28 #12). The batch was read a moment
+  # ago, and the issuer may have cancelled a command since (its await gave up, or a handoff reverted):
+  # running it anyway drained a shard the issuer no longer wanted drained, and re-closed the
+  # `MigrationGate` for it. One indexed read per command; the guarded `complete/3` afterwards stays the
+  # last word on which terminal status wins.
+  @doc false
+  @spec execute_if_pending(Fathom.Rebalancer.Command.t()) :: term()
+  def execute_if_pending(%{id: id} = cmd) do
+    case Commands.get(id) do
+      %{status: "pending"} -> execute(cmd)
+      _already_terminal_or_gone -> :skipped
+    end
   end
 
   # Drain releases the lease. Failure (busy / drain_failed) is terminal-for-this-command;
@@ -344,6 +358,17 @@ defmodule Fathom.Rebalancer.CommandPoller do
   defp schedule, do: Process.send_after(self(), :poll, poll_ms())
   defp poll_ms, do: Application.get_env(:fathom, :command_poll_ms, @default_poll_ms)
   defp drain_ms, do: Application.get_env(:fathom, :command_drain_ms, @default_drain_ms)
+
+  @doc """
+  How long an issuer must wait for a `drain_for_migration` to be answered before it may treat the holder
+  as absent: one poll interval to be picked up, the drain's own budget, and a margin (audit 2026-11-28
+  #12). A command stays `pending` for its whole execution (there is no `running` status), so an issuer
+  that gives up sooner cannot tell "not picked up" from "draining right now", and its give-up cancels a
+  drain that is under way.
+  """
+  # `number()`: the two env-read terms are untyped, so dialyzer cannot rule out a float.
+  @spec drain_await_ms() :: number()
+  def drain_await_ms, do: poll_ms() + drain_ms() + 2_000
 
   # Ordered above the drain worst-case (drain budget + shutdown grace) so a slow-but-succeeding
   # drain isn't killed; an explicit :command_task_timeout_ms wins (operator owns the ordering).

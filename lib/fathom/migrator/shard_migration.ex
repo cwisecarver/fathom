@@ -610,11 +610,17 @@ defmodule Fathom.Migrator.ShardMigration do
     _ -> :error
   end
 
-  defp remote_drain_timeout_ms do
-    # Capped at a few seconds (R3-1): one poll interval plus a quick drain. A slower drain still
-    # completes on the holder (we only cancel a command it has not picked up); the snoozed retry
-    # then finds the lease free.
-    Application.get_env(:fathom, :migration_remote_drain_ms, 5_000)
+  # SIZED TO THE HOLDER'S DRAIN, not a few seconds (audit 2026-11-28 #12). This was 5 s, below the
+  # poller's own budget (a 1 s poll plus a 10 s drain). A command stays `pending` while it executes, so
+  # the give-up below could not tell "not picked up" from "draining right now": it cancelled a drain
+  # already under way, the snoozed retry landed after the 3 s `MigrationGate` the drain had closed, and
+  # a hot tenant re-took the lease, which is the livelock the gate exists to prevent. `HandoffJob` sizes
+  # its wait from the same budget. An explicit `:migration_remote_drain_ms` still wins.
+  @doc false
+  @spec remote_drain_timeout_ms() :: number()
+  def remote_drain_timeout_ms do
+    Application.get_env(:fathom, :migration_remote_drain_ms) ||
+      Fathom.Rebalancer.CommandPoller.drain_await_ms()
   end
 
   # A linked process that renews the migrator lease every ttl/3. Unlinked + stopped in the

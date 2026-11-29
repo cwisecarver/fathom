@@ -45,6 +45,46 @@ defmodule Fathom.Rebalancer.CommandPollerTest do
     assert Commands.get(cmd.id).status == "done"
   end
 
+  # Audit 2026-11-28 #12. The batch is read, then executed a moment later. A command the issuer cancelled
+  # in between (its await gave up, a handoff reverted) still drained the shard and re-closed the
+  # MigrationGate for it. The poller re-reads the row first and skips a command that is no longer pending.
+  test "a command cancelled after the batch was read is not executed", %{shard: shard, node: node} do
+    {:ok, pid, ref, _path} = Shards.checkout(shard)
+    Fathom.Shard.checkin(pid, ref)
+
+    {:ok, cmd} = Commands.issue(shard, node, "drain_for_migration")
+    # The poller's view: read while pending, executed later.
+    stale = Commands.get(cmd.id)
+    assert stale.status == "pending"
+
+    assert 1 = Commands.cancel_if_pending(cmd.id, "migrator gave up")
+
+    assert CommandPoller.execute_if_pending(stale) == :skipped
+
+    assert Process.alive?(pid), "a cancelled drain still drained the shard"
+    refute Fathom.Shards.MigrationGate.closed?(shard), "a cancelled drain closed the gate"
+    assert Commands.get(cmd.id).status == "cancelled"
+  end
+
+  # The migrator's wait for a remote drain must cover the holder's: a 1 s poll plus a 10 s drain budget.
+  # It was 5 s, and its give-up cancelled a drain that was already running (a command stays `pending`
+  # throughout), after which the retry landed past the 3 s MigrationGate and a hot tenant re-took the lease.
+  test "the migrator waits at least the holder's poll interval plus its drain budget" do
+    Env.put!(:command_poll_ms, 1_000)
+    Env.put!(:command_drain_ms, 10_000)
+    Env.delete!(:migration_remote_drain_ms)
+
+    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() >= 11_000
+
+    # Derived from the holder's tuning, so the ordering survives an operator changing it.
+    Env.put!(:command_drain_ms, 30_000)
+    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() >= 31_000
+
+    # An explicit value still wins (the operator owns the ordering then).
+    Env.put!(:migration_remote_drain_ms, 150)
+    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() == 150
+  end
+
   defp touch_loop(shard, parent) do
     outcome =
       case Shards.checkout(shard) do
