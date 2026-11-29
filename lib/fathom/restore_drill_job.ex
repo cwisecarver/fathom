@@ -571,7 +571,9 @@ defmodule Fathom.RestoreDrillJob do
       end)
 
     summary = Enum.frequencies(results)
-    fails = Enum.count(results, &(&1 != :ok))
+    # `:absent` (a never-flushed shard with nothing stored to restore) is not a failed recovery
+    # (audit 2026-11-28 #17): it is the read drill's benign "brand-new tenant" verdict.
+    fails = Enum.count(results, &(&1 not in [:ok, :absent]))
 
     Logger.info("restore drill (FULL): #{length(results)} shard(s): #{inspect(summary)}")
 
@@ -594,8 +596,8 @@ defmodule Fathom.RestoreDrillJob do
     "#{Directory.scratch_prefix()}#{System.system_time(:millisecond)}#{:rand.uniform(999_999_999)}"
   end
 
-  defp restore_one(%{shard_id: id, scratch: scratch}) do
-    status = restore_and_compare(id, scratch)
+  defp restore_one(%{shard_id: id, scratch: scratch} = shard) do
+    status = restore_and_compare(id, scratch, Map.get(shard, :last_flushed_at))
 
     # Record the verdict DURABLY, not only as telemetry (expert review 2026-09-18 #10). Pre-fix the
     # FULL drill — the ONLY leg running the `:ledger_mismatch` check (django_migrations vs
@@ -618,25 +620,39 @@ defmodule Fathom.RestoreDrillJob do
     status
   end
 
-  defp restore_and_compare(id, scratch) do
+  defp restore_and_compare(id, scratch, last_flushed_at) do
     case Fathom.Tenants.fork(id, scratch, scratch: true) do
       {:ok, _} ->
         compare_then_drop(id, scratch)
+
+      # A source with no stored object is the read drill's `:absent`/`:lost` question, not a broken
+      # recovery procedure (audit 2026-11-28 #17). A shard that has never flushed (no stamp) is a brand
+      # new tenant: classified exactly as `classify_absent/2` does for the read drill, so the loudest
+      # DR alarm does not fire on every new tenant the full drill happens to sample. A stamped one IS a
+      # lost object.
+      {:error, :no_source} ->
+        classify_absent(:absent, last_flushed_at)
 
       {:error, reason} ->
         Logger.warning(
           "restore drill (FULL): fork of #{id} -> #{scratch} failed: #{inspect(reason)}"
         )
 
+        # A fork that fails AFTER its object copy (the directory registration, a coordinator open)
+        # leaves a full tenant copy behind, and no `compare_then_drop/2` is coming to drop it (audit
+        # 2026-11-28 #9). Idempotent for a fork that never copied anything.
+        drop_scratch(scratch)
         :fork_failed
     end
   rescue
     e ->
       Logger.warning("restore drill (FULL): #{id} raised (#{inspect(e)})")
+      drop_scratch(scratch)
       :fork_failed
   catch
     :exit, reason ->
       Logger.warning("restore drill (FULL): #{id} exited (#{inspect(reason)})")
+      drop_scratch(scratch)
       :fork_failed
   end
 
@@ -818,12 +834,30 @@ defmodule Fathom.RestoreDrillJob do
   # for it, so there is nothing to tombstone AGAINST. Stop the coordinator, purge the objects, drop
   # the directory row. Best-effort — a leaked scratch is a tidiness problem, and raising here would
   # turn a successful rehearsal into a reported failure.
+  #
+  # THE ROW GOES ONLY IF THE PURGE DID (audit 2026-11-28 #9). `ErasureSweepJob.sweep_scratch_forks/0`
+  # finds a leaked fork by its directory row (`scratch = true`) and deletes the row only after a purge
+  # succeeds, precisely so a failed purge is retried. Dropping the row regardless left a full tenant
+  # copy in the store that nothing recorded, no sweep reached, and the source tenant's erasure could not
+  # touch. A failed purge now leaves the row, and the next sweep retries it.
   defp drop_scratch(scratch) do
     _ = Fathom.Shards.stop(scratch)
-    _ = Storage.purge_shard(scratch)
+    purged = Storage.purge_shard(scratch)
     drain_recorder(scratch)
-    _ = Directory.hard_delete(scratch)
-    :ok
+
+    case purged do
+      :ok ->
+        _ = Directory.hard_delete(scratch)
+        :ok
+
+      other ->
+        Logger.warning(
+          "restore drill (FULL): purging scratch #{scratch} failed (#{inspect(other)}); keeping " <>
+            "its directory row so the erasure sweep retries it"
+        )
+
+        :ok
+    end
   rescue
     e ->
       Logger.warning("restore drill (FULL): scratch cleanup of #{scratch} failed: #{inspect(e)}")

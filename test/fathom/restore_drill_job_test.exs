@@ -188,6 +188,73 @@ defmodule Fathom.RestoreDrillJobTest do
              "a buffered touch re-inserted the dropped scratch fork as a permanent active row"
     end
 
+    # Audit 2026-11-28 #9. `drop_scratch/1` discarded the purge result and deleted the directory row
+    # anyway. The erasure sweep finds a leaked fork BY that row, so a failed purge orphaned a full
+    # tenant copy that nothing recorded and the source tenant's erasure could not reach. The row must
+    # survive a failed purge, marked scratch so the sweep retries it.
+    test "a failed purge keeps the scratch row for the sweep to retry", %{id: id} do
+      seed(id, ["CREATE TABLE kv (v TEXT)", "INSERT INTO kv VALUES ('a')"])
+      Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+
+      Env.put!(:faulty_purge_shard, fn shard ->
+        if Fathom.Directory.scratch_id?(shard), do: {:error, :boom}, else: :pass
+      end)
+
+      before = drill_scratch_rows()
+
+      ExUnit.CaptureLog.capture_log(fn -> assert {:ok, _} = RestoreDrillJob.run_full_drill(5) end)
+
+      assert drill_scratch_rows() == before + 1,
+             "the scratch row was deleted although its objects were not purged"
+
+      # It is findable by the sweep: a scratch-marked row (stale against a future cutoff).
+      future = DateTime.add(DateTime.utc_now(), 3600, :second)
+      assert Enum.any?(Directory.stale_scratch_ids(future, 50), &Directory.scratch_id?/1)
+
+      # The sweep's retry purges and deletes it.
+      Env.delete!(:faulty_purge_shard)
+
+      for sid <- Directory.stale_scratch_ids(future, 50) do
+        :ok = Storage.purge_shard(sid)
+        Directory.hard_delete(sid)
+      end
+    end
+
+    # Audit 2026-11-28 #17. The full drill has no `last_flushed_at` filter and mapped every failed fork
+    # to `:fork_failed`, so a brand-new tenant with no stored object (the fork's `:no_source`) stamped a
+    # durable `fork_failed` and logged that recovery is broken. Classified like the read drill now.
+    test "a never-flushed shard (no stored object) is :absent, not a fork failure", %{id: id} do
+      {:ok, _} = Directory.resolve(id)
+      assert fetch(id).last_flushed_at == nil, "fixture: the row must never have flushed"
+      assert {:ok, nil} = Storage.object_etag(id), "fixture: the object must be absent"
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          assert {:ok, summary} = RestoreDrillJob.run_full_drill(10)
+          refute Map.has_key?(summary, :fork_failed), inspect(summary)
+        end)
+
+      refute log =~ "could not be RESTORED"
+      assert fetch(id).last_verify_status == "absent"
+    end
+
+    test "a flushed shard whose object is gone is :lost", %{id: id} do
+      {:ok, _} = Directory.resolve(id)
+
+      {1, _} =
+        Fathom.Repo.update_all(from(s in DirShard, where: s.shard_id == ^id),
+          set: [last_flushed_at: DateTime.utc_now()]
+        )
+
+      assert {:ok, nil} = Storage.object_etag(id), "fixture: the object must be absent"
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:ok, %{lost: 1}} = RestoreDrillJob.run_full_drill(10)
+      end)
+
+      assert fetch(id).last_verify_status == "lost"
+    end
+
     # Off by default: a fork is a full object copy, so this costs real storage I/O per sample where
     # the read-only drill costs a GET. Raising read-only coverage must not silently multiply that.
     test "it is inert unless :restore_drill_full_sample is set", %{id: id} do
