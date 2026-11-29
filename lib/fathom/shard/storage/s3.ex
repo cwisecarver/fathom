@@ -646,8 +646,30 @@ defmodule Fathom.Shard.Storage.S3 do
 
     # Resolved BEFORE the body is prepared, so the HEAD (when one is needed at all) does not sit
     # inside the streaming upload's callback where a reader would miss it.
-    {header, carried} = carried_lineage_header(shard_id, expected_etag, lineage)
+    with {:ok, {header, carried}} <- carried_lineage_header(shard_id, expected_etag, lineage) do
+      flush_put(
+        shard_id,
+        local_path,
+        expected_etag,
+        position,
+        opts,
+        cond_headers,
+        header,
+        carried
+      )
+    end
+  end
 
+  defp flush_put(
+         shard_id,
+         local_path,
+         expected_etag,
+         position,
+         opts,
+         cond_headers,
+         header,
+         carried
+       ) do
     with_body(local_path, opts, fn body_path, size, integrity, md5_hex, enc_headers ->
       # The caller's chance to record "I am about to PUT bytes hashing to md5_hex" durably, BEFORE
       # the object can change (expert review 2026-10-10 #6). A caller that cannot record it must
@@ -1600,22 +1622,37 @@ defmodule Fathom.Shard.Storage.S3 do
   # lineage must never decrease. The caller drops the cache on the two paths where `state.etag`
   # moves for a reason we did not cause, and a dropped cache falls back to the HEAD.
   defp carried_lineage_header(_shard_id, _expected_etag, n) when is_integer(n),
-    do: {[{@lineage_meta, Integer.to_string(n)}], n}
+    do: {:ok, {[{@lineage_meta, Integer.to_string(n)}], n}}
 
   # Told what the object carries, so no read at all. `:none` writes no header, which is exactly
   # what the HEAD-then-empty path did.
   defp carried_lineage_header(_shard_id, _expected_etag, {:carried, n}) when is_integer(n),
-    do: {[{@lineage_meta, Integer.to_string(n)}], n}
+    do: {:ok, {[{@lineage_meta, Integer.to_string(n)}], n}}
 
-  defp carried_lineage_header(_shard_id, _expected_etag, {:carried, :none}), do: {[], :none}
+  defp carried_lineage_header(_shard_id, _expected_etag, {:carried, :none}),
+    do: {:ok, {[], :none}}
 
   # A brand-new object has no metadata to inherit, so cold open pays nothing.
-  defp carried_lineage_header(_shard_id, nil, nil), do: {[], :none}
+  defp carried_lineage_header(_shard_id, nil, nil), do: {:ok, {[], :none}}
 
+  # ONLY A HEAD THAT ANSWERED may conclude "this object carries no lineage" (audit 2026-11-28 #4).
+  # `{:ok, nil}` (the object is gone) and an object with no lineage header are answers. A FAILED HEAD
+  # is not: it used to fall into the same `{[], :none}`, so the PUT went out without the header (a PUT
+  # replaces all user metadata, the reset described above) and `:none` was cached for every later flush
+  # of this coordinator, so the HEAD was never retried. `Storage.next_lineage/1` then fell back to the
+  # lock epoch and a replica stamped higher outranked the object on a later failover. Fail the flush
+  # BEFORE any bytes are prepared instead; `Fathom.Shard.put_outcome_ambiguous?/1` knows the PUT was
+  # never sent, and the caller retries like any other transient flush failure.
   defp carried_lineage_header(shard_id, _expected_etag, nil) do
     case object_head(shard_id) do
-      {:ok, %{lineage: n}} when is_integer(n) -> {[{@lineage_meta, Integer.to_string(n)}], n}
-      _ -> {[], :none}
+      {:ok, %{lineage: n}} when is_integer(n) ->
+        {:ok, {[{@lineage_meta, Integer.to_string(n)}], n}}
+
+      {:ok, _no_lineage_or_gone} ->
+        {:ok, {[], :none}}
+
+      {:error, reason} ->
+        {:error, {:lineage_head_failed, reason}}
     end
   end
 
@@ -1974,6 +2011,13 @@ defmodule Fathom.Shard.Storage.S3 do
   # Retry-After hint, which is capped at 2 s so a bad header cannot stall a cold open.
   defp retry_or(error, url, local_path, headers, opts, attempts_left, hint_ms \\ 0) do
     if attempts_left > 1 do
+      # The failed attempt's temp goes BEFORE the next one starts (audit 2026-11-28 #16). This call
+      # sits inside that attempt's `try`, so its `after` (which removes the temp) only runs once the
+      # whole retry chain has unwound: a pull failing mid-body three times held three shard-sized
+      # temps at once, on the volume every tenant shares, and an ENOSPC-class failure was retried with
+      # the temp that had filled the disk still there. The fd is already closed here; the attempt's
+      # `after` then finds nothing to remove, which is harmless.
+      Fathom.FS.rm(dl_temp(local_path, @download_attempts - attempts_left + 1))
       retry_backoff(attempts_left, hint_ms)
       do_download(url, local_path, headers, opts, attempts_left - 1)
     else

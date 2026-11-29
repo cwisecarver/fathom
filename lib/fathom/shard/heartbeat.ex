@@ -148,6 +148,26 @@ defmodule Fathom.Shard.Heartbeat do
   @stopped -9_223_372_036_854_775_807
 
   @doc """
+  The lapse generation this node's heartbeat last reached, kept beside the last deadline so it
+  outlives a crashed Heartbeat process (`init` and every lapse write it). Nil before any heartbeat
+  has ever started. Read-only; for the readers that must still answer when the process is down
+  (audit 2026-11-28 #8).
+  """
+  @spec persisted_generation() :: non_neg_integer() | nil
+  def persisted_generation do
+    case :persistent_term.get(@last_deadline_key, nil) do
+      nil ->
+        nil
+
+      ref ->
+        case :atomics.get(ref, 2) do
+          gen when gen >= 0 -> gen
+          _ -> nil
+        end
+    end
+  end
+
+  @doc """
   The last renewal deadline (monotonic ms) this node's heartbeat ever published, `:stopped` after a
   clean stop (the heartbeat object is cleared, so the keyspace is stealable), or `nil` if it never
   published. Read-only; outlives a crashed Heartbeat process.
@@ -172,8 +192,10 @@ defmodule Fathom.Shard.Heartbeat do
   defp deadline_ref do
     case :persistent_term.get(@last_deadline_key, nil) do
       nil ->
-        ref = :atomics.new(1, signed: true)
+        # Slot 1: the last confirmed deadline. Slot 2: the lapse generation (-1 = never started).
+        ref = :atomics.new(2, signed: true)
         :atomics.put(ref, 1, @no_deadline)
+        :atomics.put(ref, 2, -1)
         :persistent_term.put(@last_deadline_key, ref)
         ref
 
@@ -267,20 +289,35 @@ defmodule Fathom.Shard.Heartbeat do
 
   @doc """
   The monotonic instant the published status first read `:not_valid`: `deadline - margin`. Nil when
-  there is no integer deadline to derive it from (the heartbeat is down, or a restart's initial row
-  carries none) or the heartbeat is not running.
+  there is no integer deadline to derive it from (the heartbeat is down, it was cleanly stopped, or
+  nothing ever renewed) or the heartbeat is not running.
 
   The write breaker anchors its episode here, never later than "now" (audit 2026-11-22 #6), so it
   counts `margin + steal_margin` from when the shard BECAME `:not_valid` and not from when a
-  coordinator first looked. Only a REAL deadline qualifies: a restart's `nil` row and the suspend
-  trip-wire (deadline still ahead) fall back to "now", which is why this is not simply "the deadline".
+  coordinator first looked. The deadline is the published one, or, for a restarted heartbeat whose
+  initial row carries none, the LAST deadline a renewal confirmed (`last_deadline_ms/0`, which
+  outlives the process; audit 2026-11-28 #6). A peer's steal clock runs from that last renewal, not
+  from the restart, so anchoring at "now" left a node whose heartbeat crashed inside the margin
+  window fencing writes up to `margin` after it became stealable. When that last deadline is still
+  comfortably ahead (the ordinary restart), `deadline - margin` is in the future and the caller's
+  `min(now, _)` keeps "now", so a healthy node with a slow first renew is not fenced early. Only the
+  suspend trip-wire (deadline still ahead) and a clean stop or never-renewed node start at "now".
   """
   # `number()`: dialyzer cannot rule out a float margin from the status row's untyped slot.
   @spec not_valid_since_ms() :: number() | nil
   def not_valid_since_ms do
     case status() do
-      {_gen, deadline, margin, _wall, _skew} when is_integer(deadline) -> deadline - margin
-      _ -> nil
+      {_gen, deadline, margin, _wall, _skew} when is_integer(deadline) ->
+        deadline - margin
+
+      {_gen, nil, margin, _wall, _skew} ->
+        case last_deadline_ms() do
+          last when is_integer(last) -> last - margin
+          _ -> nil
+        end
+
+      _ ->
+        nil
     end
   end
 
@@ -396,20 +433,12 @@ defmodule Fathom.Shard.Heartbeat do
     # treat every re-boot of an already-seen owner as a lapse episode — all
     # pre-restart acquire_gens then mismatch and force one cheap revalidation.
     generation = :persistent_term.get(gen_key(owner), -1) + 1
-    :persistent_term.put(gen_key(owner), generation)
+    persist_generation(owner, generation)
 
     if generation > 0 do
       Logger.warning(
         "heartbeat restarted for #{owner} (generation #{generation}); coordinators will revalidate"
       )
-
-      # A restart IS a lapse episode (the bump above says so), but only mark_lapse
-      # broadcast — so the proactive revalidation coordinators subscribe to (expert
-      # review #34) never fired for the restart-lapse case, and they sat on stale
-      # acquire_gens until their next flush (unboundedly in idle-only mode) while the
-      # restart gap is a real steal window. Broadcast so they revalidate NOW (expert
-      # review round-2 #15).
-      broadcast_lapse(generation)
     end
 
     state = %{
@@ -455,6 +484,19 @@ defmodule Fathom.Shard.Heartbeat do
     # The lock-free fence-status view (round-2 #26); published on every renew/lapse.
     :ets.new(@status_table, [:set, :public, :named_table, read_concurrency: true])
     publish_status(state)
+
+    # A restart IS a lapse episode (the generation bump above says so), but only `mark_lapse`
+    # broadcast, so the proactive revalidation coordinators subscribe to (expert review #34) never
+    # fired for the restart-lapse case: they sat on stale acquire_gens until their next flush
+    # (unboundedly in idle-only mode) while the restart gap is a real steal window. Broadcast so they
+    # revalidate NOW (expert review round-2 #15).
+    #
+    # AFTER the status table exists (audit 2026-11-28 #13). The name is registered before `init` runs,
+    # so `running?/0` is already true, and a recipient that reads the status finds the table missing,
+    # reads `:down`, and falls into a `GenServer.call` that this very `init` cannot answer until it
+    # and its first renew finish: up to the 5 s call timeout, on every notified coordinator's mailbox.
+    # With the nil-deadline row published first, the recipient reads `:not_valid` lock-free.
+    if generation > 0, do: broadcast_lapse(generation)
 
     case clear_action do
       {:recheck, prev_owner, exp} ->
@@ -814,6 +856,13 @@ defmodule Fathom.Shard.Heartbeat do
   # The persisted-generation key for `owner` (see init/1 — restart continuity).
   defp gen_key(owner), do: {__MODULE__, :generation, owner}
 
+  # The per-owner term (what `init/1` reads back to continue the sequence) AND the node-global atomic
+  # that `persisted_generation/0` reads without knowing the owner string.
+  defp persist_generation(owner, gen) do
+    :persistent_term.put(gen_key(owner), gen)
+    :atomics.put(deadline_ref(), 2, gen)
+  end
+
   # See init/1. The nonce file lives next to the shard files (node-local disk).
   # Returns :ok, or {:recheck, prev_owner, expires_at_ms} when the previous
   # incarnation's heartbeat is still fresh and needs the second read (#16).
@@ -943,14 +992,14 @@ defmodule Fathom.Shard.Heartbeat do
   # from "acquired after it", and tells subscribed coordinators to revalidate now.
   defp end_episode(state) do
     gen = state.generation + 1
-    :persistent_term.put(gen_key(state.owner), gen)
+    persist_generation(state.owner, gen)
     fan_out_lapse(state, gen)
     %{state | generation: gen}
   end
 
   defp mark_lapse(state) do
     gen = state.generation + 1
-    :persistent_term.put(gen_key(state.owner), gen)
+    persist_generation(state.owner, gen)
 
     Logger.warning(
       "heartbeat lapsed for #{state.owner} (generation #{gen}); coordinators will revalidate"

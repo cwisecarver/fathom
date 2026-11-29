@@ -213,9 +213,19 @@ defmodule Fathom.Shard.Retained do
   @doc """
   The mismatch branch of a claimed copy: delete it (it holds nothing the store lacks) so the open
   pulls. Same contract as `Fork.quarantine!/3`: `:ok` iff the main file is gone.
+
+  The claimed marker goes WITH the copy, and FIRST (audit 2026-11-28 #2). The open's
+  `settle_claim!/1` runs only on a warm open, and a discard makes the open COLD, so a marker left
+  here sat beside the cold-pulled file the coordinator then served and wrote. If that coordinator
+  died dirty, the next open took it for a retained reopen (`retained_reopen?/1`), skipped the fork
+  check, seeded the shard CLEAN, and a later idle drop deleted the acked writes. Removed BEFORE the
+  files, so a crash part-way leaves an unmarked copy that opens as an ordinary dirty-treated file
+  (fork-checked, possibly re-flushed once), the safe direction; removed after, the same crash would
+  leave the marker with no copy and reintroduce the defect.
   """
   @spec discard(String.t(), Path.t(), atom()) :: :ok | {:error, term()}
   def discard(shard_id, path, reason) do
+    Fathom.FS.rm(claimed_marker(path))
     Fathom.FS.rm(path <> "-wal")
     Fathom.FS.rm(path <> "-shm")
 

@@ -256,9 +256,8 @@ defmodule Fathom.Cluster.WriteFenceTimerTest do
     end)
   end
 
-  test "heartbeat mode: a restarted heartbeat (no deadline) still starts the clock at now", %{
-    shard: shard
-  } do
+  test "heartbeat mode: a restarted heartbeat whose last deadline is still ahead starts the clock at now",
+       %{shard: shard} do
     hb = enter_mode!(:heartbeat)
     Env.put!(:lapse_revalidate_jitter_ms, 600_000)
 
@@ -267,9 +266,19 @@ defmodule Fathom.Cluster.WriteFenceTimerTest do
       LivenessMode.assert!(coordinator, :heartbeat)
       gen = :sys.get_state(coordinator).acquire_gen
 
-      # The restart edge: `init` publishes a nil deadline, so there is nothing to anchor to and the
-      # stored heartbeat may be only `renew_ms` old. Fencing early here is the outage the original
-      # rejection protected against; this must hold before and after the change.
+      # The ordinary restart: the last renewal's deadline (which outlives the process) is a minute
+      # away, `init` publishes a nil deadline, and the stored heartbeat may be only `renew_ms` old.
+      # Fencing early here is the outage the original rejection protected against. Pinned
+      # explicitly: the persisted deadline is node-global, so an earlier test's forged past deadline
+      # must not decide this one.
+      :sys.replace_state(hb, fn s ->
+        Heartbeat.publish_status(%{
+          s
+          | mono_deadline_ms: System.monotonic_time(:millisecond) + 60_000,
+            margin_ms: 2_000
+        })
+      end)
+
       :sys.replace_state(hb, fn s ->
         Heartbeat.publish_status(%{
           s
@@ -283,6 +292,48 @@ defmodule Fathom.Cluster.WriteFenceTimerTest do
 
       refute_receive :write_fenced, 1_000
       refute WriteFence.fenced?(shard)
+    end)
+  end
+
+  # Audit 2026-11-28 #6. The restart edge anchored at "now" because the restarted row carries no
+  # deadline, but the LAST confirmed deadline survives the process and a peer's steal clock runs from
+  # it. A heartbeat that crashed inside the margin window, then restarted, armed the fence up to a
+  # `margin` after a peer could steal. Here the last renewal's deadline passed 1 s ago with a 2 s
+  # margin (`:not_valid` since 3 s ago); stealable-after is 2.05 s, already elapsed against that
+  # anchor but 2 s away measured from the restart.
+  test "heartbeat mode: a restarted heartbeat anchors the clock at its last confirmed deadline",
+       %{shard: shard} do
+    hb = enter_mode!(:heartbeat)
+    Env.put!(:lapse_revalidate_jitter_ms, 600_000)
+
+    capture_log(fn ->
+      {:ok, coordinator} = Shards.ensure(shard)
+      LivenessMode.assert!(coordinator, :heartbeat)
+      gen = :sys.get_state(coordinator).acquire_gen
+
+      :sys.replace_state(hb, fn s ->
+        Heartbeat.publish_status(%{
+          s
+          | mono_deadline_ms: System.monotonic_time(:millisecond) - 1_000,
+            margin_ms: 2_000
+        })
+      end)
+
+      :sys.replace_state(hb, fn s ->
+        Heartbeat.publish_status(%{
+          s
+          | generation: gen + 1,
+            mono_deadline_ms: nil,
+            margin_ms: 2_000
+        })
+      end)
+
+      assert is_integer(Heartbeat.last_deadline_ms()), "fixture: no persisted deadline"
+      send(coordinator, {:heartbeat_lapsed, gen + 1})
+
+      assert_receive :write_fenced,
+                     500,
+                     "the breaker counted from the restart, not from the last confirmed renewal"
     end)
   end
 

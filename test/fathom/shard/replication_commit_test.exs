@@ -224,11 +224,17 @@ defmodule Fathom.Shard.ReplicationCommitTest do
       )
 
     _ = :sys.get_state(hb)
-    # A killed Heartbeat leaves its last deadline behind; reset it for later tests.
+
+    # A killed Heartbeat leaves its last deadline and lapse generation behind; reset both for later
+    # tests.
     on_exit(fn ->
       case :persistent_term.get({Fathom.Shard.Heartbeat, :last_deadline_ref}, nil) do
-        nil -> :ok
-        ref -> :atomics.put(ref, 1, -9_223_372_036_854_775_808)
+        nil ->
+          :ok
+
+        ref ->
+          :atomics.put(ref, 1, -9_223_372_036_854_775_808)
+          :atomics.put(ref, 2, -1)
       end
     end)
 
@@ -413,6 +419,33 @@ defmodule Fathom.Shard.ReplicationCommitTest do
 
       assert {:error, :ownership_unconfirmed} = Session.commit(id, wal, coordinator),
              "a dead Heartbeat past its last good deadline was read as ownership confirmed"
+    end
+
+    # Audit 2026-11-28 #8. The live check answers `:revalidate` when the lapse generation moved past the
+    # one recorded at acquire. The down-Heartbeat fallback only compared the last deadline, so a lapse
+    # (a peer may have stolen), a recovery (a fresh deadline) and a Heartbeat crash before the
+    # coordinator revalidated read `:ok` and acked a commit on a possibly-stolen shard.
+    test "a down Heartbeat whose lapse generation moved past the session's refuses the ack",
+         ctx do
+      %{id: id, coordinator: coordinator, conn: conn, wal: wal, hb: hb, gen: gen} =
+        heartbeat_session!(ctx)
+
+      # A lapse and recovery the coordinator has not revalidated: the persisted generation is bumped
+      # (as `mark_lapse` does) while the deadline stays fresh.
+      ref = :persistent_term.get({Fathom.Shard.Heartbeat, :last_deadline_ref})
+      assert :atomics.get(ref, 2) == gen, "fixture: the persisted generation is the session's"
+      :atomics.put(ref, 2, gen + 1)
+
+      mon = Process.monitor(hb)
+      Process.exit(hb, :kill)
+      assert_receive {:DOWN, ^mon, :process, ^hb, :killed}
+      refute Fathom.Shard.Heartbeat.running?()
+
+      assert is_integer(Fathom.Shard.Heartbeat.last_deadline_ms())
+      {:ok, _} = Connection.query(conn, "INSERT INTO t VALUES (2)", [])
+
+      assert {:error, :ownership_unconfirmed} = Session.commit(id, wal, coordinator),
+             "a dead Heartbeat past a lapse generation was read as ownership confirmed"
     end
 
     test "a down Heartbeat before its last good deadline still degrades to an ack", ctx do

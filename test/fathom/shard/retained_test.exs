@@ -425,4 +425,20 @@ defmodule Fathom.Shard.RetainedTest do
     refute Retained.claimed?(path)
     assert Retained.stats().count == 1
   end
+
+  # Audit 2026-11-28 #2. A discard makes the open COLD, and only a warm open settles the claim, so the
+  # marker used to outlive the discarded copy and sit beside the cold-pulled file the coordinator then
+  # served. A dirty death there read as a retained reopen next time: seeded clean, never re-flushed.
+  test "discarding a claimed copy takes the claimed marker with it", %{id: id, path: path} do
+    write!(id, ["CREATE TABLE t (v TEXT)", "INSERT INTO t VALUES ('a')"])
+    drop!(id)
+    assert_retained!(path)
+    assert :ok = Retained.claim(id, path)
+    assert Retained.claimed?(path), "fixture: the claim did not take"
+
+    assert :ok = Retained.discard(id, path, :diverged)
+
+    refute File.exists?(path), "the copy survived its discard"
+    refute Retained.claimed?(path), "the claimed marker outlived the discarded copy"
+  end
 end

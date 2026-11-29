@@ -96,4 +96,52 @@ defmodule Fathom.Shard.Storage.S3PullRetryTest do
 
     assert gets(counter) == 3, "the retry budget is bounded at @download_attempts (3)"
   end
+
+  # Audit 2026-11-28 #16. The retry recursed from INSIDE the failed attempt's `try`, so that attempt's
+  # `after` (which removes its temp) ran only when the whole chain unwound: a pull that tore mid-body
+  # three times held three shard-sized temps at once. Observed on the wire: when each retry's GET
+  # arrives, the previous attempts' temps must already be gone.
+  test "a torn download's temp is removed before the next attempt starts",
+       %{shard: shard, store: store, counter: counter, path: path} do
+    test_pid = self()
+
+    # A plain 32-hex etag that cannot match the body: the transfer "tears" AFTER the temp is written,
+    # which is the checksum-mismatch retry path.
+    bad_etag = ~s("#{String.duplicate("0", 32)}")
+
+    Env.put!(:fathom, S3,
+      bucket: "b",
+      region: "us-east-1",
+      access_key_id: "k",
+      secret_access_key: "s",
+      endpoint: "https://s3.example",
+      path_style: true,
+      req_plug: fn
+        %Plug.Conn{method: "GET"} = conn ->
+          send(test_pid, {:get, Path.wildcard(path <> ".dl.*")})
+
+          conn
+          |> Plug.Conn.put_resp_header("etag", bad_etag)
+          |> Plug.Conn.send_resp(200, @body)
+
+        conn ->
+          S3EtagStore.serve(conn, store)
+      end
+    )
+
+    _ = counter
+    assert {:error, :checksum_mismatch} = S3.pull(shard, path)
+
+    leftovers =
+      for _ <- 1..3,
+          do:
+            (receive do
+               {:get, tmps} -> tmps
+             after
+               1_000 -> :missing
+             end)
+
+    assert leftovers == [[], [], []],
+           "an earlier attempt's temp was still on disk when the next GET went out: #{inspect(leftovers)}"
+  end
 end

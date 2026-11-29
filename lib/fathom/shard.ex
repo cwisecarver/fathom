@@ -582,6 +582,14 @@ defmodule Fathom.Shard do
 
     if reaped > 0, do: Logger.info("shard #{shard_id}: reaped #{reaped} orphaned pull temp(s)")
 
+    # A `.prepromote` left by a promotion that failed AFTER its publish (audit 2026-11-28 #14): the
+    # retry cold-pulls the already-promoted object and never promotes again, so nothing else removes
+    # it, and `TempReaper` spares it for as long as any coordinator for this shard exists. It is the
+    # pulled object's bytes, never the sole copy of anything, and no promotion of THIS shard can be
+    # running before this open reaches its own. One stat when there is none.
+    prepromote = path <> ".prepromote"
+    if Fathom.FS.exists?(prepromote), do: Fathom.FS.rm_db(prepromote)
+
     # A clean copy retained by an earlier drop (expert review 2026-10-20-2027 #22) is CLAIMED before
     # anything below looks at the file, so the retention reaper cannot evict it mid-open. One stat
     # when there is no marker. Nothing is held yet, so a failed claim just stops.
@@ -3063,6 +3071,8 @@ defmodule Fathom.Shard do
   end
 
   def terminate(reason, %{lease_lost: true} = state) do
+    # Fenced before the settle for the reason the `:with_conns` clause gives (audit 2026-11-28 #5).
+    Fathom.Shard.WriteFence.fence(state.id)
     state = settle_lapse_task(state)
 
     trace_state_event(state, "terminate", fn ->
@@ -3199,6 +3209,13 @@ defmodule Fathom.Shard do
   # so a shutdown-ordering edge (Tombstones dies first) fails toward flushing — the safe direction.
   def terminate(reason, %{conns: conns, lease: lease} = state)
       when map_size(conns) > 0 and not is_nil(lease) do
+    # FENCE FIRST, BEFORE THE LAPSE SETTLE (audit 2026-11-28 #5). `settle_lapse_task/1` can wait
+    # `release_budget_ms/0` (5 s at the default shutdown) for an in-flight revalidation, and the
+    # streams do not learn this coordinator is dying until its `:DOWN`. Settling first kept them
+    # committing for that whole wait into a shard whose verdict could come back `:superseded`, and
+    # `flush_and_drop(%{lease_lost: true})` then quarantined those acked writes to `.fenced.<ts>`
+    # instead of refusing them with a retryable 503. Nothing in the settle needs the fence down.
+    Fathom.Shard.WriteFence.fence(state.id)
     state = settle_lapse_task(state)
 
     trace_state_event(state, "terminate", fn ->
@@ -4366,6 +4383,7 @@ defmodule Fathom.Shard do
   defp put_outcome_ambiguous?({:object_too_large, _}), do: false
   defp put_outcome_ambiguous?({:flush_no_space, _, _}), do: false
   defp put_outcome_ambiguous?({:corrupt_local, _}), do: false
+  defp put_outcome_ambiguous?({:lineage_head_failed, _}), do: false
   defp put_outcome_ambiguous?({:s3_put_status, s}) when s in 400..499 and s != 408, do: false
   defp put_outcome_ambiguous?(_maybe_landed), do: true
 
@@ -5693,10 +5711,12 @@ defmodule Fathom.Shard do
   # mode anchors to `min(now, deadline - margin)` when the status row carries an integer deadline.
   # It cannot arm earlier than the store-clock steal instant, and the `write_fence_check` re-read still
   # closes an episode whose heartbeat recovered. A restart's row carries NO deadline (the status
-  # table dies with the process and `init` publishes nil) and a suspend trip is detected while the
-  # deadline is still ahead; both fall back to `now`, unchanged, because anchoring earlier there would
-  # fence a healthy node whose first renew is slow (the outage the original rejection protected against,
-  # `apply_lapse_verdict(:skip, _)`). Legacy mode has no heartbeat row: `now`.
+  # table dies with the process and `init` publishes nil), so it anchors to the LAST CONFIRMED deadline
+  # that survives the process (audit 2026-11-28 #6, `Heartbeat.not_valid_since_ms/0`): after an
+  # ordinary restart that deadline is still ahead, `deadline - margin` is in the future, `min` keeps
+  # `now`, and a healthy node with a slow first renew is not fenced early (the outage the original
+  # rejection protected against, `apply_lapse_verdict(:skip, _)`). A suspend trip is detected while the
+  # deadline is still ahead (so `now`). Legacy mode has no heartbeat row: `now`.
   defp episode_start(%{acquire_gen: gen}, now) when is_integer(gen) do
     case Heartbeat.not_valid_since_ms() do
       since when is_integer(since) -> min(now, since)

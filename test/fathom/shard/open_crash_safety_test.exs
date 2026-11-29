@@ -235,9 +235,17 @@ defmodule Fathom.Shard.OpenCrashSafetyTest do
                        1_000,
                        "at the crash the pre-promotion db must already be aside, not live"
 
+        # Audit 2026-11-28 #14: the publish landed, so the retry cold-pulls the promoted object and
+        # never promotes again; nothing else removes the aside, and the reaper spares it while any
+        # coordinator exists for the shard.
+        assert File.exists?(path <> ".prepromote"), "fixture: no aside was left behind"
+
         Application.delete_env(:fathom, :promote_replica_after_publish_hook)
 
         assert open_and_read(id, unquote(mode)) == Enum.to_list(1..10)
+
+        refute File.exists?(path <> ".prepromote"),
+               "a shard-sized `.prepromote` outlived the next open (audit 2026-11-28 #14)"
 
         assert Path.wildcard(path <> ".forked.*") == [],
                "the next open quarantined a fork: the pulled db was still live against the " <>

@@ -247,6 +247,59 @@ defmodule Fathom.Cluster.HeartbeatFenceTest do
     end
   end
 
+  # Audit 2026-11-28 #5. A stop with streams still checked out settled the lapse revalidation BEFORE
+  # publishing the write fence, so the streams kept committing for the whole settle wait (up to
+  # `release_budget_ms/0`) into a shard whose verdict could still come back `:superseded` and
+  # quarantine those acked writes. The fence must be up while the revalidation is still in flight.
+  test "a stop with streams open fences writes BEFORE it waits on a lapse revalidation",
+       %{shard: shard, hb: hb} do
+    Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+    Application.put_env(:fathom, :shard_idle_ms, 60_000)
+
+    # settle_yield_ms = 8 s here, so the lapse settle may wait 2 s: far longer than the probe below.
+    Env.put!(:shard_shutdown_ms, 24_000)
+
+    {:ok, conn} = ShardExecutor.open(shard)
+    {:ok, _} = ShardExecutor.execute(conn, stmt("CREATE TABLE kv (v TEXT)"))
+    {:ok, coordinator} = Shards.ensure(shard)
+
+    assert is_integer(:sys.get_state(coordinator).acquire_gen),
+           "fixture: the coordinator must be in HEARTBEAT mode, or the lapse path is unreachable"
+
+    test_pid = self()
+
+    Env.put!(:faulty_renew_lease, fn ->
+      send(test_pid, {:renew_started, self()})
+
+      receive do
+        :release -> :ok
+      after
+        10_000 -> :ok
+      end
+    end)
+
+    :sys.replace_state(hb, fn st ->
+      Heartbeat.publish_status(%{st | generation: st.generation + 1, lapsed: true})
+    end)
+
+    send(coordinator, :revalidate_lapse)
+    assert_receive {:renew_started, task_pid}, 2_000
+    refute WriteFence.fenced?(shard), "fixture: the fence was already up before the stop"
+
+    # The connection is STILL OPEN, so this is the with_conns clause.
+    stopper =
+      Task.async(fn -> capture_log(fn -> GenServer.stop(coordinator, :normal, 15_000) end) end)
+
+    fenced_in_time? = Await.eventually?(fn -> WriteFence.fenced?(shard) end, 700)
+
+    # Held storage call still in flight: the fence came up without waiting on it.
+    send(task_pid, :release)
+    Task.await(stopper, 15_000)
+
+    assert fenced_in_time?,
+           "writes were still accepted while the stop waited on the lapse revalidation"
+  end
+
   # The settled verdict has a reader: the release and drop-flush that follow. A revalidation that
   # comes back `:superseded` means a peer owns the shard, and a normal stop must then NOT release (on a
   # weak-conditional-delete store that release deletes the peer's lock). The ok case is the control: the

@@ -939,6 +939,11 @@ defmodule Fathom.Shard.PromoteOnOpen do
   # than a wal with no db. A missing db (nothing was pulled) is fine; any other failure declines the
   # promotion before anything is published.
   defp aside_pre_promotion(path) do
+    # A copy left by an earlier attempt that failed after its publish is never this attempt's: the
+    # aside is the PULLED object's bytes, so it is never the sole copy of anything (audit 2026-11-28
+    # #14). Clearing it first stops a stale `.prepromote` being renamed over `path` by a restore.
+    Fathom.FS.rm_db(prepromote(path))
+
     Enum.each(["-wal", "-shm"], &Fathom.FS.rename(path <> &1, prepromote(path) <> &1))
 
     case Fathom.FS.rename(path, prepromote(path)) do
@@ -960,14 +965,20 @@ defmodule Fathom.Shard.PromoteOnOpen do
   # be moved back (it vanished or the rename failed): the caller must not serve a path with no `.db`.
   # The -wal/-shm renames stay best-effort (they need not exist). The results used to be ignored
   # (audit 2026-11-22 #2).
-  defp restore_pre_promotion(path, moved?) do
+  #
+  # A no-op when nothing went aside (`moved?` false): the `.prepromote` then is not ours, and renaming
+  # it over `path` would install some earlier attempt's bytes under the live name (audit 2026-11-28
+  # #14).
+  defp restore_pre_promotion(_path, false), do: :ok
+
+  defp restore_pre_promotion(path, true) do
     results =
       for suffix <- ["", "-wal", "-shm"] do
         {suffix, Fathom.FS.rename(prepromote(path) <> suffix, path <> suffix)}
       end
 
-    case {moved?, List.keyfind(results, "", 0)} do
-      {true, {"", {:error, reason}}} -> {:error, {:restore_failed, reason}}
+    case List.keyfind(results, "", 0) do
+      {"", {:error, reason}} -> {:error, {:restore_failed, reason}}
       _ -> :ok
     end
   end

@@ -106,6 +106,61 @@ defmodule Fathom.Shard.Storage.S3LineageHeadTest do
     refute "HEAD" in methods()
   end
 
+  # Audit 2026-11-28 #4. A HEAD that FAILED fell into the same `{[], :none}` as "the object carries no
+  # lineage": the PUT then went out without the lineage header (a PUT replaces all user metadata, so
+  # the counter reset) and `:none` was cached as what the object carries. Only an answered HEAD may
+  # conclude "no lineage"; a failed one fails the flush before a byte is sent.
+  test "a failed lineage HEAD fails the flush and sends no PUT", ctx do
+    Env.put!(S3,
+      bucket: "b",
+      region: "us-east-1",
+      access_key_id: "k",
+      secret_access_key: "s",
+      endpoint: "https://s3.example",
+      path_style: true,
+      req_plug: head_failing_store(self(), 403)
+    )
+
+    assert {:error, {:lineage_head_failed, {:s3_head_status, 403}}} =
+             S3.flush(ctx.id, ctx.path, "e0", nil, nil)
+
+    assert methods() == ["HEAD"], "a PUT went out after the lineage HEAD failed"
+  end
+
+  # The control: a HEAD that answers "no such object" is an answer, so the flush proceeds (and the
+  # If-Match PUT then reports what the store says).
+  test "a lineage HEAD that answers 404 is an answer, not a failure", ctx do
+    Env.put!(S3,
+      bucket: "b",
+      region: "us-east-1",
+      access_key_id: "k",
+      secret_access_key: "s",
+      endpoint: "https://s3.example",
+      path_style: true,
+      req_plug: head_failing_store(self(), 404)
+    )
+
+    assert {:ok, _etag, :none} = S3.flush(ctx.id, ctx.path, "e0", nil, nil)
+    assert methods() == ["HEAD", "PUT"]
+  end
+
+  defp head_failing_store(test_pid, head_status) do
+    fn conn ->
+      send(test_pid, {:s3, conn.method, conn.request_path})
+
+      case conn.method do
+        "HEAD" ->
+          Plug.Conn.send_resp(conn, head_status, "")
+
+        "PUT" ->
+          conn |> Plug.Conn.put_resp_header("etag", ~s("e2")) |> Plug.Conn.send_resp(200, "")
+
+        _ ->
+          Plug.Conn.send_resp(conn, 200, "")
+      end
+    end
+  end
+
   # END TO END, through a real coordinator, which is where the win actually lands. The unit tests
   # above prove the backend honours `{:carried, _}`; this proves `Fathom.Shard` supplies it, which
   # is the half that could be silently missing — a coordinator that never caches still passes every

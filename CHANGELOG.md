@@ -18,6 +18,20 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 
 ## [Unreleased]
 
+### Fixed (expert audit 2026-11-28)
+
+- **Security: the statement splitter no longer lets `?1$a(')` hide statements.** SQLite ends a numbered parameter (`?NNN`) at its last digit, so a `$` right after it starts a TCL-style variable that swallows quotes; the splitter read it as an identifier tail. In `EXPLAIN CREATE VIRTUAL TABLE v USING m(a ?1$a(')); ...; SELECT $b(')` the middle statements ran with no gate seeing them (DDL under `BLOCK_TENANT_DDL`, any pragma on a no-extension node). Found by the audit panel and measured on exqlite's SQLite; the regression suite now includes a seeded differential against SQLite over module-argument scripts.
+- A retained local copy discarded on a cold open no longer leaves its `.retained.open` marker, which let a later dirty copy at that path be seeded clean and its acked writes dropped.
+- A chain-jump revert retried after its forward climb had already landed no longer reverts the shard again (with `force: true` that discarded every write made since the climb).
+- A failed lineage HEAD before a flush now fails the flush instead of erasing the object's lineage and caching "no lineage".
+- A stop with streams still open publishes the write fence before waiting on a lapse revalidation; the write breaker's episode anchors at the last confirmed heartbeat deadline after a Heartbeat restart; a restarted Heartbeat broadcasts its lapse after its status table exists (recipients no longer block on a call it cannot answer); the Session's heartbeat-down fallback checks the lapse generation like the live check.
+- `.prepromote` leftovers from a promotion that failed after its publish are removed on the next open, and a restore never renames a stale aside over the live path.
+- A failed download attempt's temp is removed before the next attempt starts (a torn pull held up to three shard-sized temps at once).
+- The restore drill keeps a scratch fork's directory row when its purge failed (the sweep retries it), cleans a scratch left by a failed fork, and classifies a never-flushed shard as `absent` rather than `fork_failed`.
+- A retirement whose last attempt fails re-arms itself instead of being discarded; the rollout sweep reports unbuildable versions through `fathom.migrator.unbuildable_chain` and asks about them once per reconcile run instead of once per chunk.
+- Membership starts every desired shipper (not only those missing from the published list) and watches the shipper supervisor before populating it, and retries a missing supervisor without end; the migrator's remote drain waits for the holder's poll plus drain budget (it gave up at 5 s and cancelled a drain already running), and the poller skips a command cancelled after its batch was read.
+- `SKEW_DEFER_TO_STEAL_WATCH` documents, and warns at boot, that `SHARD_LEASE_TTL_MS` must be identical on every node while it is on.
+
 ### Fixed (expert audit 2026-11-22)
 
 - **Security: a `sequence` can no longer hide statements from the per-statement gates behind a TCL-style variable.** The script splitter did not know SQLite's `$name(...)` variable token, so `$a(')` (and `t$x(...)`, and a UTF-8 BOM before `$`) made it read a quote that SQLite does not. The splitter now models the token; a 400,000-script differential fuzz against real SQLite found no violation.

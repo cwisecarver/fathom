@@ -1565,6 +1565,13 @@ defmodule Fathom.Shard.Replication.Session do
   # deadline` (the live check's inequality, margin from `Heartbeat.margin_ms/0`, which falls back to
   # the configured value when the process is down), and refuse after a CLEAN stop (`:stopped`), which
   # has already cleared the heartbeat object so the node's keyspace is stealable.
+  #
+  # AND the generation (audit 2026-11-28 #8). The live check answers `:revalidate` when the lapse
+  # generation moved past the one recorded at acquire (`gen != acquire_gen`), because a lapse may have
+  # let a peer steal. The fallback skipped that, so a lapse, a recovery (a fresh deadline) and then a
+  # Heartbeat crash inside the coordinator's revalidation jitter read `:ok` for a shard that may have
+  # been stolen. The generation outlives the process (`Heartbeat.persisted_generation/0`); a mismatch
+  # takes the same `:revalidate` branch the live check does.
   defp heartbeat_ok(gen) do
     Fathom.Shard.Heartbeat.valid_for_write?(gen)
   catch
@@ -1574,13 +1581,25 @@ defmodule Fathom.Shard.Replication.Session do
           :not_valid
 
         deadline when is_integer(deadline) ->
-          if System.monotonic_time(:millisecond) + Fathom.Shard.Heartbeat.margin_ms() >= deadline,
-            do: :not_valid,
-            else: :ok
+          cond do
+            System.monotonic_time(:millisecond) + Fathom.Shard.Heartbeat.margin_ms() >= deadline ->
+              :not_valid
+
+            generation_moved?(gen) ->
+              :revalidate
+
+            true ->
+              :ok
+          end
 
         nil ->
           :ok
       end
+  end
+
+  defp generation_moved?(gen) do
+    persisted = Fathom.Shard.Heartbeat.persisted_generation()
+    is_integer(persisted) and persisted != gen
   end
 
   # The monotone ordinal for the WAL identified by `salt`, cached against that salt.
