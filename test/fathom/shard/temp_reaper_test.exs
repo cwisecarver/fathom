@@ -87,15 +87,39 @@ defmodule Fathom.Shard.TempReaperTest do
     start_supervised!(TempReaper)
     _ = TempReaper.sweep()
 
+    # Older than the 120 s gate (a promotion legitimately outlasts it) but well inside the hour a live
+    # promotion is bounded by.
+    in_flight = System.os_time(:second) - 20 * 60
+
     for f <- all do
       File.write!(f, "promotion in flight")
-      File.touch!(f, {{2020, 1, 1}, {0, 0, 0}})
+      File.touch!(f, in_flight)
     end
 
     {:ok, _} = Registry.register(Fathom.ShardRegistry, id, nil)
     _ = TempReaper.sweep()
 
     for f <- all, do: assert(File.exists?(f), "reaped under an open coordinator: #{f}")
+
+    # Audit 2026-11-30 #4. A coordinator being registered is not proof it wrote the temp: a
+    # `.promote.<n>` stranded by a KILLED promotion outlived every later coordinator of a hot shard (its
+    # unique name cannot be reaped by name at the next open). Past the hour no live promotion runs, so
+    # the exemption ends there, for THAT family only: `.pull`/`.prepromote` keep it (their mtime can be
+    # far in the past, `pull_temp_vanish_test` pins a clock step) and the open reaps their leftovers.
+    File.touch!(staged, {{2020, 1, 1}, {0, 0, 0}})
+    assert TempReaper.sweep() >= 1
+
+    refute File.exists?(staged),
+           "a stranded staged promotion outlived an hour under a live coordinator"
+
+    for f <- aside,
+        do: assert(File.exists?(f), "the aside copy lost its ownership exemption: #{f}")
+
+    # Back to a stale in-flight state, for the unowned reap below.
+    for f <- all do
+      File.write!(f, "promotion in flight")
+      File.touch!(f, in_flight)
+    end
 
     :ok = Registry.unregister(Fathom.ShardRegistry, id)
     assert TempReaper.sweep() >= length(all)

@@ -279,6 +279,64 @@ defmodule Fathom.ShardExecutorSplitStatementsTest do
       assert ["SELECT '?1'$a('x;y')", "SELECT 2"] = split("SELECT '?1'$a('x;y'); SELECT 2")
     end
 
+    # Audit 2026-11-30 (security panel's recommendation). The seeded fuzz above samples; this one is
+    # EXHAUSTIVE over the cheap part of the space: every single byte, and every pair drawn from the
+    # bytes that change tokenisation, placed where a variable can start or end (before `$a(`, right
+    # after `?1`, right after a name). The panel ran the wider version (5.4 M random + 4.8 M exhaustive
+    # scripts, 0 hidden); this is the part that fits a unit test.
+    test "differential against SQLite, exhaustive over single bytes and token-boundary pairs" do
+      interesting =
+        ~c"?$:@#'\"`[]()/*-;\n\t\v\f\r 019_a,." ++ [0x80, 0xBB, 0xBF, 0xC3, 0xEF, 0xFF]
+
+      # The empty token is the `?1$a(` adjacency itself (audit 2026-11-28 #1).
+      singles = [""] ++ for(b <- 1..255, do: <<b>>)
+      pairs = for a <- interesting, b <- interesting, do: <<a, b>>
+      {:ok, conn} = Exqlite.Sqlite3.open(":memory:")
+      :ok = Exqlite.Sqlite3.execute(conn, "CREATE TABLE m(x)")
+
+      run = fn script ->
+        :ok = Exqlite.Sqlite3.execute(conn, "DELETE FROM m")
+        _ = Exqlite.Sqlite3.execute(conn, script)
+        {:ok, st} = Exqlite.Sqlite3.prepare(conn, "SELECT count(*) FROM m")
+        {:row, [n]} = Exqlite.Sqlite3.step(conn, st)
+        :ok = Exqlite.Sqlite3.release(conn, st)
+        n
+      end
+
+      {ran, violations} =
+        for tok <- singles ++ pairs,
+            shape <- [
+              fn t ->
+                "EXPLAIN CREATE VIRTUAL TABLE v USING q(a ?1#{t}$a(')); INSERT INTO m VALUES(1);SELECT $b(')"
+              end,
+              fn t ->
+                "EXPLAIN CREATE VIRTUAL TABLE v USING q(a x#{t}$a(')); INSERT INTO m VALUES(1);SELECT $b(')"
+              end,
+              fn t ->
+                "EXPLAIN CREATE VIRTUAL TABLE v USING q(a $n#{t}$a(')); INSERT INTO m VALUES(1);SELECT $b(')"
+              end
+            ],
+            reduce: {0, []} do
+          {ran, bad} ->
+            script = shape.(tok)
+
+            if run.(script) > 0 do
+              seen? = Enum.any?(split(script), &String.starts_with?(&1, "INSERT INTO m"))
+              {ran + 1, if(seen?, do: bad, else: [script | bad])}
+            else
+              {ran, bad}
+            end
+        end
+
+      Exqlite.Sqlite3.close(conn)
+
+      # A precondition of the test itself: if SQLite never reached the marker the loop proves nothing.
+      assert ran > 50, "the exhaustive sweep never reached the INSERT (#{ran} scripts ran)"
+
+      assert violations == [],
+             "SQLite ran a statement the splitter hid: #{inspect(Enum.take(violations, 3))}"
+    end
+
     test "differential against SQLite: a statement SQLite runs is a fragment the gate sees" do
       # The property the splitter exists for, checked against the engine over module-argument scripts
       # (the one context where every tokenizer divergence is valid SQL). Seeded, so a failure replays.

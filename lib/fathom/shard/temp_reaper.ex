@@ -34,6 +34,8 @@ defmodule Fathom.Shard.TempReaper do
   @default_interval_ms 300_000
   # Match the coordinator's per-open age gate (2 * Fathom.Shard @pull_timeout of 60_000).
   @stale_after_ms 120_000
+  # How long a staged-promotion temp (`.db.promote.<n>`) is spared while a LIVE coordinator is open.
+  @owned_stale_after_ms 3_600_000
   # Expert review #23: age-cap on quarantine files (.db.fenced/.forked/.corrupt). They preserve
   # acked-but-unflushed / corrupt local copies for recovery, but without retention they leak on
   # local disk forever (swept only by a tenant delete). 30 days gives an operator a generous window
@@ -194,13 +196,24 @@ defmodule Fathom.Shard.TempReaper do
   end
 
   defp sweep_listing(dir, names) do
-    temps =
-      for name <- names,
-          Storage.temp_orphan?(name),
-          not pull_temp_owned?(name),
-          do: Path.join(dir, name)
+    candidates = for name <- names, Storage.temp_orphan?(name), do: name
+    {owned, free} = Enum.split_with(candidates, &pull_temp_owned?/1)
 
-    reaped = Storage.reap_named_temps(temps, @stale_after_ms)
+    # An OWNED staged-promotion temp (`.db.promote.<n>`, a coordinator is open for its shard) is spared,
+    # but only up to `@owned_stale_after_ms` (audit 2026-11-30 #4). The ownership test is "some
+    # coordinator is registered", not "this one wrote it", so a `.promote.<n>` stranded by a KILLED
+    # promotion (its unique name cannot be reaped by name at the next open, unlike `.pull` and
+    # `.prepromote`, which the open removes itself) outlived every later coordinator of a hot shard for
+    # as long as the tenant stayed busy. No live promotion runs for an hour. The other owned families
+    # keep the unbounded exemption: their temps' mtime can legitimately be far in the past (a download's
+    # mtime survives a rename; a forward clock step), and the open reaps their leftovers by name.
+    {capped, unbounded} = Enum.split_with(owned, &String.contains?(&1, ".db.promote."))
+    _ = unbounded
+
+    reaped =
+      Storage.reap_named_temps(Enum.map(free, &Path.join(dir, &1)), @stale_after_ms) +
+        Storage.reap_named_temps(Enum.map(capped, &Path.join(dir, &1)), @owned_stale_after_ms)
+
     if reaped > 0, do: Logger.info("shard temp reaper: reaped #{reaped} orphaned temp(s)")
     sweep_quarantines(Shard.quarantine_files_in(names, dir))
 
