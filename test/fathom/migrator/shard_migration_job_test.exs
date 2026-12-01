@@ -1410,12 +1410,21 @@ defmodule Fathom.Migrator.ShardMigrationJobTest do
             {:fence_failed, :closed},
             {:s3_get_status, 503},
             {:s3_put_status, 429},
-            :timeout
+            :timeout,
+            # Audit 2026-11-30 #2: the failed lineage HEAD wraps the store's own reason.
+            {:lineage_head_failed, {:s3_head_status, 503}},
+            {:lineage_head_failed, %Req.TransportError{reason: :timeout}}
           ] do
         assert ShardMigrationJob.transient?(r), "#{inspect(r)} should be transient"
       end
 
-      for r <- [{:ahead_of_target, 3}, {:s3_get_status, 404}, {:s3_put_status, 403}, :enoent] do
+      for r <- [
+            {:ahead_of_target, 3},
+            {:s3_get_status, 404},
+            {:s3_put_status, 403},
+            :enoent,
+            {:lineage_head_failed, {:s3_head_status, 403}}
+          ] do
         refute ShardMigrationJob.transient?(r), "#{inspect(r)} must keep counting"
       end
     end

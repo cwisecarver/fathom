@@ -219,6 +219,13 @@ defmodule Fathom.Migrator.ShardMigrationJob do
 
   def transient?({:transient_lookup, _}), do: true
 
+  # `S3.flush/6` refuses BEFORE any byte is sent when its lineage HEAD failed (audit 2026-11-28 #4),
+  # and `flush_fenced/3` / `S3.restore/3` always do that HEAD. The wrapper says nothing about the shard:
+  # the HEAD's own reason decides, exactly as a failed PUT's does. BEFORE the `{tag, exception}` clause
+  # below, which would answer false for a wrapped `Req.TransportError` without falling through (audit
+  # 2026-11-30 #2: a brownout burned attempts and quarantined healthy shards).
+  def transient?({:lineage_head_failed, reason}), do: transient?(reason)
+
   def transient?({tag, status}) when is_atom(tag) and is_integer(status),
     do: s3_status?(tag, status)
 
