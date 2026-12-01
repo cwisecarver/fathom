@@ -441,4 +441,38 @@ defmodule Fathom.Shard.RetainedTest do
     refute File.exists?(path), "the copy survived its discard"
     refute Retained.claimed?(path), "the claimed marker outlived the discarded copy"
   end
+
+  # Audit 2026-11-30 #1. `evict_files/1` removes the marker LAST, so a kill or a failed unlink between the
+  # two leaves a `.retained` marker with no `.db` beside it. `claim/2` renamed it to a claimed marker
+  # anyway; the open was then COLD, only a warm open settled the claim, and the stale `.retained.open`
+  # sat beside the pulled file the coordinator served and wrote. A later dirty copy then read as a
+  # retained reopen: no fork check, seeded CLEAN, the acked writes dropped.
+  test "a marker with no copy is a half-finished eviction: claiming it finishes it", %{
+    id: id,
+    path: path
+  } do
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(Retained.marker(path), "")
+    File.write!(path <> ".etag", "stale")
+    refute File.exists?(path), "fixture: a copy must not exist"
+
+    assert :ok = Retained.claim(id, path)
+
+    refute File.exists?(Retained.marker(path)), "the half-evicted marker survived the claim"
+    refute Retained.claimed?(path), "the claim was made on a copy that is gone"
+    refute File.exists?(path <> ".etag")
+  end
+
+  test "a stale claimed marker does not outlive a COLD open", %{id: id, path: path} do
+    # The state a pre-fix claim left: a claimed marker and no copy. The open pulls (or creates) the
+    # shard cold, and must not serve it with the marker beside it.
+    File.mkdir_p!(Path.dirname(path))
+    File.write!(Retained.claimed_marker(path), "")
+    refute File.exists?(path), "fixture: a copy must not exist"
+
+    write!(id, ["CREATE TABLE t (v TEXT)", "INSERT INTO t VALUES ('a')"])
+
+    refute Retained.claimed?(path),
+           "a claimed marker sat beside a coordinator that served the shard"
+  end
 end

@@ -1191,7 +1191,14 @@ defmodule Fathom.Shard do
       # it skipped the pull: it equals the stored object, so for the promote decision and the dirty
       # seed it is a COLD open — no un-flushed local writes to protect, and re-flushing it on the
       # next drop would spend a full PUT on unchanged bytes. The marker goes now, before serving.
-      local_writes? = warm? and not Fathom.Shard.Retained.settle_claim!(path)
+      #
+      # SETTLED ON EVERY OPEN, not only a warm one (audit 2026-11-30 #1; `warm? and not settle` skipped
+      # it when `warm?` was false). A claimed marker beside a COLD open (a claim on a copy that was
+      # already gone, or a discard) sat beside the file this coordinator then served and wrote, and a
+      # dirty death there read as a retained reopen next time: no fork check, seeded CLEAN, the acked
+      # writes dropped. One ENOENT unlink per cold open; the boolean binding allocates nothing.
+      claimed? = Fathom.Shard.Retained.settle_claim!(path)
+      local_writes? = warm? and not claimed?
       # NOT a `with` clause, and returning a bare etag rather than `{:ok, etag}`. Both are for the
       # same measured reason: `handle_continue/2` garbage-collects this coordinator early to shrink
       # its init high-water mark, so ANY allocation after that point stays resident for the shard's

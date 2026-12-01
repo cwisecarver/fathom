@@ -225,7 +225,16 @@ defmodule Fathom.Shard.Retained do
   """
   @spec discard(String.t(), Path.t(), atom()) :: :ok | {:error, term()}
   def discard(shard_id, path, reason) do
-    Fathom.FS.rm(claimed_marker(path))
+    # A marker that cannot be removed fails the discard BEFORE the copy is touched (audit 2026-11-30
+    # #1): deleting the copy and answering `:ok` with the marker still there is the stale state
+    # this function exists to prevent.
+    case Fathom.FS.rm(claimed_marker(path)) do
+      result when result in [:ok, {:error, :enoent}] -> discard_files(shard_id, path, reason)
+      {:error, _} = error -> error
+    end
+  end
+
+  defp discard_files(shard_id, path, reason) do
     Fathom.FS.rm(path <> "-wal")
     Fathom.FS.rm(path <> "-shm")
 
@@ -307,11 +316,23 @@ defmodule Fathom.Shard.Retained do
     state = delete_entry(state, id)
 
     reply =
-      case Fathom.FS.rename(marker(path), claimed_marker(path)) do
-        :ok -> :ok
-        # Evicted (or erased) before we got here: the files are gone, the open sees no file.
-        {:error, :enoent} -> :ok
-        {:error, reason} -> {:error, {:retained_claim_failed, reason}}
+      case Fathom.FS.presence(path) do
+        # A marker with NO copy beside it is a half-finished eviction (`evict_files/1` removes the
+        # marker last, and a kill or a failed unlink between the two leaves exactly this). Renaming it
+        # to a claimed marker would hand the open a claim on nothing: the open is then COLD, the settle
+        # is skipped, and the stale `.retained.open` sits beside the pulled file the coordinator serves
+        # and writes (audit 2026-11-30 #1). Finish the eviction instead.
+        :absent ->
+          Fathom.FS.rm(path <> ".etag")
+          finish_half_eviction(path)
+
+        _present ->
+          case Fathom.FS.rename(marker(path), claimed_marker(path)) do
+            :ok -> :ok
+            # Evicted (or erased) before we got here: the files are gone, the open sees no file.
+            {:error, :enoent} -> :ok
+            {:error, reason} -> {:error, {:retained_claim_failed, reason}}
+          end
       end
 
     {:reply, reply, state}
@@ -324,6 +345,16 @@ defmodule Fathom.Shard.Retained do
 
   def handle_call(:stats, _from, state),
     do: {:reply, %{count: map_size(state.entries), bytes: state.total}, state}
+
+  # The marker of a set whose copy is gone. ENOENT is fine (nothing was left); any other failure is the
+  # open's problem, refused like a failed claim rename, because a marker that cannot be removed is the
+  # stale state this exists to prevent.
+  defp finish_half_eviction(path) do
+    case Fathom.FS.rm(marker(path)) do
+      result when result in [:ok, {:error, :enoent}] -> :ok
+      {:error, reason} -> {:error, {:retained_claim_failed, reason}}
+    end
+  end
 
   defp index_found(state, id, path) do
     with {:ok, %File.Stat{size: bytes}} <- Fathom.FS.stat(path),
