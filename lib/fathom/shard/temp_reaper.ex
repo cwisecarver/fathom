@@ -204,7 +204,11 @@ defmodule Fathom.Shard.TempReaper do
     # coordinator is registered", not "this one wrote it", so a `.promote.<n>` stranded by a KILLED
     # promotion (its unique name cannot be reaped by name at the next open, unlike `.pull` and
     # `.prepromote`, which the open removes itself) outlived every later coordinator of a hot shard for
-    # as long as the tenant stayed busy. No live promotion runs for an hour. The other owned families
+    # as long as the tenant stayed busy. The hour is generous, not enforced: a promotion's open budget
+    # is minutes (`@pull_timeout` 60 s plus acquire and peer asks), and the staged copy's PUT has no
+    # overall timeout of its own [INFERENCE: only per-read receive timeouts], so an hour is a PUT of
+    # ~3.5 GB at 1 MB/s. A slower one would lose its staged temp mid-publish, and the open then fails
+    # and retries rather than serving wrong bytes. The other owned families
     # keep the unbounded exemption: their temps' mtime can legitimately be far in the past (a download's
     # mtime survives a rename; a forward clock step), and the open reaps their leftovers by name.
     {capped, unbounded} = Enum.split_with(owned, &String.contains?(&1, ".db.promote."))
