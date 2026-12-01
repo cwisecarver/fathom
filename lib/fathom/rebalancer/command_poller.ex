@@ -361,14 +361,19 @@ defmodule Fathom.Rebalancer.CommandPoller do
 
   @doc """
   How long an issuer must wait for a `drain_for_migration` to be answered before it may treat the holder
-  as absent: one poll interval to be picked up, the drain's own budget, and a margin (audit 2026-11-28
-  #12). A command stays `pending` for its whole execution (there is no `running` status), so an issuer
-  that gives up sooner cannot tell "not picked up" from "draining right now", and its give-up cancels a
-  drain that is under way.
+  as absent: one poll interval to be picked up, then the poller's own worst case, `task_timeout/0`
+  (audit 2026-11-28 #12, completed by audit 2026-11-30 #3). A command stays `pending` for its whole
+  execution (there is no `running` status), so an issuer that gives up sooner cannot tell "not picked
+  up" from "draining right now", and its give-up cancels a drain that is under way.
+
+  `drain_ms` alone is NOT the worst case: `Shards.drain/2` returns only when the coordinator has EXITED,
+  and its `terminate/2` (a lapse settle, the pool close, an in-flight flush settle, the drop flush) can
+  take another ~30 s on a large dirty shard. `task_timeout/0` and `HandoffJob.drain_timeout/0` are
+  sized for that (`drain_ms + 35 s`); this must be too.
   """
-  # `number()`: the two env-read terms are untyped, so dialyzer cannot rule out a float.
+  # `number()`: the env-read terms are untyped, so dialyzer cannot rule out a float.
   @spec drain_await_ms() :: number()
-  def drain_await_ms, do: poll_ms() + drain_ms() + 2_000
+  def drain_await_ms, do: poll_ms() + task_timeout()
 
   # Ordered above the drain worst-case (drain budget + shutdown grace) so a slow-but-succeeding
   # drain isn't killed; an explicit :command_task_timeout_ms wins (operator owns the ordering).

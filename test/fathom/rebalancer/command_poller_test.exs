@@ -69,16 +69,20 @@ defmodule Fathom.Rebalancer.CommandPollerTest do
   # The migrator's wait for a remote drain must cover the holder's: a 1 s poll plus a 10 s drain budget.
   # It was 5 s, and its give-up cancelled a drain that was already running (a command stays `pending`
   # throughout), after which the retry landed past the 3 s MigrationGate and a hot tenant re-took the lease.
-  test "the migrator waits at least the holder's poll interval plus its drain budget" do
+  test "the migrator waits for the holder's WORST case: a poll plus its task timeout" do
     Env.put!(:command_poll_ms, 1_000)
     Env.put!(:command_drain_ms, 10_000)
     Env.delete!(:migration_remote_drain_ms)
+    Env.delete!(:command_task_timeout_ms)
 
-    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() >= 11_000
+    # drain_ms is only the connection-drain window: Shards.drain/2 returns when the coordinator has
+    # EXITED, and its terminate/2 can take ~30 s more (audit 2026-11-30 #3). 13 s cancelled a drain
+    # that was still running.
+    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() >= 1_000 + 10_000 + 30_000
 
     # Derived from the holder's tuning, so the ordering survives an operator changing it.
     Env.put!(:command_drain_ms, 30_000)
-    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() >= 31_000
+    assert Fathom.Migrator.ShardMigration.remote_drain_timeout_ms() >= 1_000 + 30_000 + 30_000
 
     # An explicit value still wins (the operator owns the ordering then).
     Env.put!(:migration_remote_drain_ms, 150)

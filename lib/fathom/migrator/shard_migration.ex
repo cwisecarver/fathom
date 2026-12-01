@@ -610,12 +610,15 @@ defmodule Fathom.Migrator.ShardMigration do
     _ -> :error
   end
 
-  # SIZED TO THE HOLDER'S DRAIN, not a few seconds (audit 2026-11-28 #12). This was 5 s, below the
-  # poller's own budget (a 1 s poll plus a 10 s drain). A command stays `pending` while it executes, so
-  # the give-up below could not tell "not picked up" from "draining right now": it cancelled a drain
-  # already under way, the snoozed retry landed after the 3 s `MigrationGate` the drain had closed, and
-  # a hot tenant re-took the lease, which is the livelock the gate exists to prevent. `HandoffJob` sizes
-  # its wait from the same budget. An explicit `:migration_remote_drain_ms` still wins.
+  # SIZED TO THE HOLDER'S WORST CASE, not a few seconds (audit 2026-11-28 #12, completed by audit
+  # 2026-11-30 #3). This was 5 s, then 13 s (a 1 s poll plus the 10 s connection-drain window), both below
+  # what the holder can legitimately take: `Shards.drain/2` returns when the coordinator has EXITED, and
+  # its `terminate/2` (flush settle, drop flush) adds up to ~30 s. A command stays `pending` while it
+  # executes, so the give-up below cannot tell "not picked up" from "draining right now": it cancels a
+  # drain already under way, the snoozed retry lands after the 3 s `MigrationGate` the drain closed, and
+  # a hot tenant re-takes the lease, the livelock the gate exists to prevent. The wait is a poll plus the
+  # poller's `task_timeout/0` (`drain_ms + 35 s`), the same budget `HandoffJob.drain_timeout/0` waits.
+  # An explicit `:migration_remote_drain_ms` still wins.
   @doc false
   @spec remote_drain_timeout_ms() :: number()
   def remote_drain_timeout_ms do
