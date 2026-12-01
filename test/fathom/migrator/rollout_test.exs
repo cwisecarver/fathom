@@ -138,6 +138,43 @@ defmodule Fathom.Migrator.RolloutTest do
       assert_received {:unbuildable, %{count: 1}, %{version: 1, target: 3, source: :rollout}}
     end
 
+    # Audit 2026-11-30 #6. The per-run cache was keyed on HEAD alone, and yanking a MIDDLE version moves
+    # neither HEAD nor any shard, so a yank landing mid-run left the run offering shards whose jobs then
+    # cancel `unknown_version` (not a live state), chunk after chunk. The key now includes which releases
+    # are yanked, read from Postgres, so a yank from any node invalidates a run in flight.
+    test "a middle-version yank during a run invalidates the cached unbuildable set (#6)" do
+      dm = "INSERT INTO django_migrations (app, name, applied) VALUES "
+      {:ok, _} = Migrator.release(1, "v1", [], 1)
+      {:ok, _} = Migrator.release(2, "v2", [dm <> "('app', '0002', 'now')"], 2)
+      {:ok, _} = Migrator.release(3, "v3", [dm <> "('app', '0003', 'now')"], 3)
+
+      for id <- ~w(late_a late_b) do
+        {:ok, _} = resolve_flushed(id)
+        {:ok, _} = Directory.cutover(id, 2)
+      end
+
+      for id <- ~w(doomed_a doomed_b) do
+        {:ok, _} = resolve_flushed(id)
+        {:ok, _} = Directory.cutover(id, 1)
+      end
+
+      # The run starts: every chain is buildable, so the cached set is empty.
+      cached = Migrator.unbuildable_versions(3)
+      assert {_key, []} = cached
+
+      # ... and a middle version is yanked while it is running. HEAD does not move.
+      :ok = Migrator.yank(2)
+      assert Migrator.head() == 3
+
+      assert {:ok, 2} = Migrator.rollout(10, unbuildable: cached)
+
+      for id <- ~w(late_a late_b),
+          do: assert_enqueued(worker: ShardMigrationJob, args: %{"shard_id" => id, "target" => 3})
+
+      for id <- ~w(doomed_a doomed_b),
+          do: refute_enqueued(worker: ShardMigrationJob, args: %{"shard_id" => id})
+    end
+
     # The same filter must not strand a shard that CAN jump a yanked version: v2 walked back before
     # v3 was captured is skippable, so v1 -> v3 is buildable and v1 shards stay in the selection.
     test "a yanked version that is skippable does not hide the shards below it (#14)" do

@@ -238,6 +238,25 @@ defmodule Fathom.RestoreDrillJobTest do
       assert fetch(id).last_verify_status == "absent"
     end
 
+    # Audit 2026-11-30 #5. The read drill pairs `:absent` with the `absent_active` signal (a lost object
+    # whose flush stamp was dropped); the full drill's new `:absent` mapping dropped it, and recording
+    # "absent" moves the shard to the back of the shared rotation, so neither leg reported it.
+    test "the full drill reports :absent_active for a long-lived unflushed row", %{id: id} do
+      {:ok, _} = Directory.resolve(id)
+      born = DateTime.add(DateTime.utc_now(), -3600, :second)
+      set_times!(id, born, DateTime.add(born, 1800, :second))
+      assert fetch(id).last_flushed_at == nil, "fixture: the flush stamp must be absent"
+
+      ref = attach_absent_active()
+
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:ok, %{absent: 1}} = RestoreDrillJob.run_full_drill(10)
+      end)
+
+      assert_received {:absent_active, ^ref, %{count: 1}}
+      assert fetch(id).last_verify_status == "absent"
+    end
+
     test "a flushed shard whose object is gone is :lost", %{id: id} do
       {:ok, _} = Directory.resolve(id)
 

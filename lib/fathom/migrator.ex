@@ -1301,10 +1301,13 @@ defmodule Fathom.Migrator do
   first (the rollout sweep). Per-shard uniqueness de-dups against the lazy path and
   earlier sweeps. Returns `{:ok, enqueued_count}`.
 
-  `opts[:unbuildable]` is a `{head, versions}` pair from `unbuildable_versions/1`: a caller that
-  sweeps in several chunks (`ReconcileJob`) asks once per run and hands the answer back, because the
-  verdict depends only on `(version, head)` and each ask reads the whole release chain
-  (audit 2026-11-28 #19). It is used only while it still names the current HEAD.
+  `opts[:unbuildable]` is the `{key, versions}` pair from `unbuildable_versions/1`: a caller that
+  sweeps in several chunks (`ReconcileJob`) asks once per run and hands the answer back, because each
+  ask reads the whole release chain (audit 2026-11-28 #19). It is used only while its key, `{head,
+  yanked versions}`, still matches (audit 2026-11-30 #6): yanking a MIDDLE version changes buildability
+  without moving HEAD, and a stale answer would keep offering shards whose jobs then cancel. The key is
+  read from Postgres each chunk (one small query), not from a node-local counter, because a yank issued
+  from another node's console must invalidate this node's run too.
   """
   @spec rollout(pos_integer(), keyword()) :: {:ok, non_neg_integer()}
   def rollout(limit \\ 100, opts \\ []) do
@@ -1319,9 +1322,11 @@ defmodule Fathom.Migrator do
         # cancelled job is not a live state, and so the same hottest-first shards were offered and
         # cancelled again on every chunk of every run: the loop never saw a short chunk, the watermark
         # never filled, and the buildable tail behind them was starved.
+        key = unbuildable_key(head)
+
         unbuildable =
           case Keyword.get(opts, :unbuildable) do
-            {^head, versions} -> versions
+            {^key, versions} -> versions
             _ -> elem(unbuildable_versions(head), 1)
           end
 
@@ -1338,8 +1343,8 @@ defmodule Fathom.Migrator do
   end
 
   @doc """
-  The stale versions whose chain to `head` cannot be built, as `{head, versions}` (the pair
-  `rollout/2` accepts back as `opts[:unbuildable]`).
+  The stale versions whose chain to `head` cannot be built, as `{key, versions}` where `key` is
+  `unbuildable_key/1` (the pair `rollout/2` accepts back as `opts[:unbuildable]`).
 
   Buildability is a property of (version, HEAD), so it is asked once per stale version, with the same
   function the pre-flight uses (`ShardMigration.chain_buildable?/2`); a shard that CAN jump a yanked
@@ -1348,7 +1353,7 @@ defmodule Fathom.Migrator do
   a permanently non-converging shard, whose only other producer is a job cancelling, which the
   selection filter now prevents on a default fleet; audit 2026-11-28 #18) and a rate-limited warning.
   """
-  @spec unbuildable_versions(pos_integer()) :: {pos_integer(), [non_neg_integer()]}
+  @spec unbuildable_versions(pos_integer()) :: {term(), [non_neg_integer()]}
   def unbuildable_versions(head) do
     unbuildable =
       head
@@ -1372,7 +1377,20 @@ defmodule Fathom.Migrator do
       end)
     end
 
-    {head, unbuildable}
+    {unbuildable_key(head), unbuildable}
+  end
+
+  # What a buildability answer depends on, cheaply: HEAD and which releases are yanked. A middle
+  # version's yank moves neither HEAD nor any shard, but it changes which chains can be built.
+  @doc false
+  @spec unbuildable_key(pos_integer()) :: {pos_integer(), [non_neg_integer()]}
+  def unbuildable_key(head) do
+    yanked =
+      Repo.all(
+        from(r in Release, where: r.yanked == true, order_by: r.version, select: r.version)
+      )
+
+    {head, yanked}
   end
 
   @doc """

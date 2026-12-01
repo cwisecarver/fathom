@@ -611,6 +611,11 @@ defmodule Fathom.RestoreDrillJob do
     # stored for the same shard (expert review 2026-11-07 #67). A failure it finds itself still lands.
     Directory.record_verification(id, Atom.to_string(status), keep_failure: true)
 
+    # The read drill's pair to `classify_absent/2` (audit 2026-11-30 #5): recording `"absent"` moves the
+    # shard to the back of the shared rotation, so without this a lost object whose flush stamp was
+    # dropped is reported by neither leg for a whole rotation (never, with only the full drill on).
+    note_absent_active(status, shard)
+
     :telemetry.execute(
       [:fathom, :restore_drill, :full_result],
       %{count: 1},
