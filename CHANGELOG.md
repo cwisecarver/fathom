@@ -18,6 +18,22 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 
 ## [Unreleased]
 
+### Fixed (expert audit 2026-12-01)
+
+- **Security / availability: a tenant's trigger can no longer run unbounded inside the migration replay.** The replay handle now arms a per-statement deadline (`:replay_statement_timeout_ms`, default 30 min) and a lower-only length limit (`:replay_limit_length`, default 64 MiB; a new DIRECTONLY `fathom_limit_length` in the loadable extension). Disabling triggers on the replay handle is deliberately not done (replay is what reproduces a template trigger's effects on a tenant); see `docs/component-notes.md`.
+- **Two concurrent `Tenants.provision/2` calls for one id no longer both succeed.** The row is registered with an insert that says who created it (`Directory.register_new/1`); the loser gets `{:error, :already_exists}` and no token.
+- **A failed lock re-read during a renew's 412 recovery is no longer read as "superseded".** The coordinator used to fence itself and quarantine acked writes on an S3 error; it now treats the lease as unknown and retries. A failed self-fence quarantine rename keeps the local copy (and its provenance) instead of deleting the only copy of the acked tail, and emits `fathom.shard.fenced_quarantine_failed`. A raising lease release is retried.
+- **`Shards.flush/1` no longer answers `:ok` after racing a stop that self-fenced**; it asks the remote holder.
+- **The node Heartbeat survives an exhausted S3 pool** (a raised store call is a failed renew, not a crash loop) and keeps the previous-incarnation recheck across a crash in its first seconds.
+- **A seeder that dies mid-stream no longer wedges that shard on that follower link**; a stale caller can no longer stop the live coordinator's replication Session; a follower fsyncs the directory after installing a seed.
+- **A non-adjacent fleet revert (`revert(3, 1)`) refuses a shard whose intermediate version took writes** (`{:error, {:intermediate_writes_discarded, ...}}`) unless forced, and `RevertJob` cancels on it.
+- **A shard left on a yanked version is no longer migrated forward over that version's DDL** when the next release was captured on a walked-back template. Decided from the release counts (`Migrator.stranded_on_yanked?/2`); it is refused with `:stranded_on_yanked`, left out of the rollout, and a forced revert still reaches it. A middle version yanked after later ones were captured on top of it is unaffected.
+- **A failed directory re-stamp after `Snapshots.restore/3` is an error**, not `:ok` (`{:error, {:directory_restamp_failed, reason}}`; the API answers 500 with "do not retry the restore").
+- **The migrator's lease section:** an unreadable lock is no longer read as "no dirty-release marker" (it snoozes); inline migrate-on-touch no longer parks a client checkout up to ~46 s on a remote drain; the local-drain `MigrationGate` covers the whole drain; the lease renewer is waited for before release, and a failed release is retried.
+- **`revoke_issued_before` and `Ledger.outstanding/1` include tokens inside a graceful rotate's grace window** and mints for ids with no directory row.
+- **A command `detail` over 255 characters no longer leaves the command `pending`** (it is clipped); **a `HandoffJob` that raises on its last attempt reverts its pin**; `HandoffJob.drain_timeout/0` now includes the poll interval, like the migrator's remote drain.
+- **Disk:** the restore drill removes the scratch fork's retained local copy; `TempReaper` caps `.pull.dl.<n>` / `.pull.tmp.<n>` at an hour under a live coordinator; a claimed retained copy stranded by a coordinator that died before settling it is put back under the retention budget.
+
 ### Fixed (expert audit 2026-11-28)
 
 - **Security: the statement splitter no longer lets `?1$a(')` hide statements.** SQLite ends a numbered parameter (`?NNN`) at its last digit, so a `$` right after it starts a TCL-style variable that swallows quotes; the splitter read it as an identifier tail. In `EXPLAIN CREATE VIRTUAL TABLE v USING m(a ?1$a(')); ...; SELECT $b(')` the middle statements ran with no gate seeing them (DDL under `BLOCK_TENANT_DDL`, any pragma on a no-extension node). Found by the audit panel and measured on exqlite's SQLite; the regression suite now includes a seeded differential against SQLite over module-argument scripts.
