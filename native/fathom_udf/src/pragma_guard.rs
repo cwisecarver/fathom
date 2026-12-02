@@ -417,6 +417,47 @@ unsafe fn apply_limits(db: *mut ffi::sqlite3) {
     );
 }
 
+/// The decision `limit_length` makes, separate so it can be unit-tested without SQLite (the unit
+/// tests run without the loadable-extension API). `Some(n)` only when `want` really LOWERS `current`.
+fn lowered_limit(current: i64, want: i64) -> Option<c_int> {
+    if want > 0 && want < current {
+        c_int::try_from(want).ok()
+    } else {
+        None
+    }
+}
+
+/// `fathom_limit_length(n)` (expert review 2026-12-01 #1): LOWER this connection's
+/// `SQLITE_LIMIT_LENGTH` to `n` bytes, and return the limit now in force.
+///
+/// The migration replay runs on a plain, unhardened handle (see `Fathom.Migrator.Copy`), and every
+/// replayed step inserts into `django_migrations`, so a tenant-created `AFTER INSERT` trigger on
+/// that table runs inside fathom's own process with SQLite's compile-time 1e9 length limit: one
+/// `printf('%.*c', 900000000, 'x')` took the node's RSS from 153 MB to 1.3 GB. The replay handle
+/// cannot take the tenant authorizer (replay is DDL, and `VACUUM INTO` is an internal ATTACH), so it
+/// gets only this limit, and the statement deadline `fathom_backstop` already provides.
+///
+/// LOWER-ONLY: `sqlite3_limit` would happily RAISE a limit up to the compile-time maximum, so a
+/// tenant calling this on its own handle could undo `apply_limits`. A call that would not lower the
+/// limit changes nothing, which makes the function harmless to leave registered on every handle.
+/// `SQLITE_DIRECTONLY`: never from a trigger or view, so a trigger cannot call it either.
+unsafe extern "C" fn limit_length(
+    ctx: *mut ffi::sqlite3_context,
+    _argc: c_int,
+    argv: *mut *mut ffi::sqlite3_value,
+) {
+    let db = ffi::sqlite3_context_db_handle(ctx);
+    let want = ffi::sqlite3_value_int64(*argv);
+    let current = ffi::sqlite3_limit(db, ffi::SQLITE_LIMIT_LENGTH, -1);
+    if let Some(lower) = lowered_limit(i64::from(current), want) {
+        ffi::sqlite3_limit(db, ffi::SQLITE_LIMIT_LENGTH, lower);
+    }
+    ffi::sqlite3_result_int64(
+        ctx,
+        i64::from(ffi::sqlite3_limit(db, ffi::SQLITE_LIMIT_LENGTH, -1)),
+    );
+}
+
 unsafe extern "C" fn destroy(p: *mut c_void) {
     drop(Box::from_raw(p as *mut Guard));
 }
@@ -455,6 +496,22 @@ pub fn install(db: &Connection) -> Result<()> {
             ffi::SQLITE_UTF8 | ffi::SQLITE_DIRECTONLY,
             state as *mut c_void,
             Some(install_guard_variant),
+            None,
+            None,
+            None,
+        );
+        if rc != ffi::SQLITE_OK {
+            return Err(Error::SqliteFailure(ffi::Error::new(rc), None));
+        }
+
+        let name = CString::new("fathom_limit_length").expect("static name");
+        let rc = ffi::sqlite3_create_function_v2(
+            db.handle(),
+            name.as_ptr(),
+            1,
+            ffi::SQLITE_UTF8 | ffi::SQLITE_DIRECTONLY,
+            std::ptr::null_mut(),
+            Some(limit_length),
             None,
             None,
             None,
@@ -779,5 +836,17 @@ mod tests {
         assert!(LIMIT_LENGTH < 1_000_000_000);
         assert!(LIMIT_SQL_LENGTH < 1_000_000_000);
         assert!(LIMIT_LIKE_PATTERN_LENGTH <= 50_000);
+    }
+
+    /// `fathom_limit_length` (expert review 2026-12-01 #1) must only ever LOWER the limit:
+    /// `sqlite3_limit` raises as readily as it lowers, and a tenant can call this on its own handle.
+    #[test]
+    fn limit_length_only_lowers() {
+        assert_eq!(lowered_limit(1_000_000_000, 1000), Some(1000));
+        assert_eq!(lowered_limit(1000, 5000), None, "a raise must be ignored");
+        assert_eq!(lowered_limit(1000, 1000), None, "an equal value changes nothing");
+        assert_eq!(lowered_limit(1000, 0), None, "zero must not clear the limit");
+        assert_eq!(lowered_limit(1000, -1), None, "-1 reads the limit; it must not be a raise");
+        assert_eq!(lowered_limit(i64::from(c_int::MAX), i64::MAX), None);
     }
 }

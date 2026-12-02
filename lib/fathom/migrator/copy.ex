@@ -13,6 +13,8 @@ defmodule Fathom.Migrator.Copy do
   alias Fathom.Migrator.{RowCounts, Transform}
   alias Fathom.Shard.{BackgroundScanGate, Connection}
 
+  require Logger
+
   @doc """
   Copies `source_path` to `dest_path`, replays `statements` onto the copy, and
   stamps `PRAGMA user_version = version`. Returns `:ok` or `{:error, reason}`
@@ -101,7 +103,8 @@ defmodule Fathom.Migrator.Copy do
          # POPULATED tenant (empty ones pass, which is why capture on the template never saw it).
          # Must be set outside a transaction; SQLite ignores it inside one. Integrity is re-checked
          # per step below, as Django's `check_constraints()` does.
-         :ok <- Connection.exec(conn, "PRAGMA foreign_keys=OFF") do
+         :ok <- Connection.exec(conn, "PRAGMA foreign_keys=OFF"),
+         :ok <- harden_replay(conn) do
       try do
         with :ok <-
                Enum.reduce_while(chain, :ok, fn step, :ok ->
@@ -124,6 +127,48 @@ defmodule Fathom.Migrator.Copy do
       after
         Connection.close(conn)
       end
+    end
+  end
+
+  # THE REPLAY HANDLE'S TWO LIMITS (expert review 2026-12-01 #1). The replay runs on a plain handle
+  # (no tenant authorizer: replay is DDL, and `VACUUM INTO` is an internal ATTACH), and every
+  # replayed step INSERTs into `django_migrations`, so a tenant's own `AFTER INSERT` trigger on that
+  # table ran inside fathom's process with SQLite's defaults: no statement deadline and a 1e9-byte
+  # length limit. Probed: one `printf('%.*c', 900000000, 'x')` took RSS from 153 MB to 1.3 GB, and a
+  # cross-join trigger ran past 20 s, holding a dirty-IO thread and a BackgroundScanGate permit. A few
+  # planted shards migrating on the 10 `:migrations` workers is a node-wide OOM.
+  #
+  #   * the deadline is `fathom_backstop`, per TOP-LEVEL statement (a trigger body is inside its
+  #     statement), set once and before any replayed SQL. The default is half the migration job's own
+  #     50-minute timeout, because a legitimate Django table rebuild of a large shard is ONE
+  #     INSERT…SELECT and must fit. It bounds the hostile case; it does not make it cheap.
+  #   * the length limit is the tenant's own (64 MiB), through `fathom_limit_length`, which can only
+  #     lower. A row over it (written before the 2026-10-10 #2 cap) fails the rebuild step loudly
+  #     (`string or blob too big`) and quarantines the shard; `:replay_limit_length` raises it.
+  #
+  # NOT done, deliberately: turning triggers off on this handle. A template's own trigger effects
+  # are not in the captured statement buffer, so replay is what reproduces them on a tenant, and a
+  # data migration that relies on one would silently diverge. That trades one risk for another and
+  # is parked for the operator (progress log 2026-12-01 #1).
+  #
+  # A missing extension (a dev build without cargo) is logged, not fatal, like the tenant backstop.
+  defp harden_replay(conn) do
+    deadline = Application.get_env(:fathom, :replay_statement_timeout_ms, 1_800_000)
+    length = Application.get_env(:fathom, :replay_limit_length, 64 * 1024 * 1024)
+
+    case Connection.exec(
+           conn,
+           "SELECT fathom_backstop(#{deadline}); SELECT fathom_limit_length(#{length})"
+         ) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning(
+          "migration replay handle runs without its deadline/length limits: #{inspect(reason)}"
+        )
+
+        :ok
     end
   end
 
