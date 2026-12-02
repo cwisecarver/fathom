@@ -5,7 +5,11 @@ defmodule Fathom.SnapshotsTest do
   reverts the live object; list/drop; per-shard isolation; and the restore-safety
   refusal when the shard can't be quiesced.
   """
-  use ExUnit.Case, async: false
+  # DataCase, not a bare ExUnit.Case (expert review 2026-12-01 #17): `Snapshots.restore/3` re-stamps the
+  # directory, and a failed re-stamp is now an error instead of being swallowed. With no sandbox
+  # checkout every Postgres call raised an ownership error that the old code read as "fail open"; a
+  # fixture with no reachable directory is not a state production has.
+  use Fathom.DataCase, async: false
 
   alias Fathom.{ShardExecutor, Shards, Snapshots}
   alias Fathom.Shard.Storage

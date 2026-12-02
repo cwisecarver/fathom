@@ -427,10 +427,13 @@ defmodule Fathom.Migrator.ShardMigrationTest do
     # releases are new, so the first check pays it and the second finds them cached. Every later
     # shard on the node pays four, with narrow rows instead of full payloads. Still constant in the
     # range, which is what this test exists to catch.
-    assert :counters.get(counter, 1) == 5,
+    # SIX since expert review 2026-12-01 #11: the pre-flight now also asks whether the shard sits on a
+    # yanked version whose successor was captured without it (`Migrator.stranded_on_yanked?/2`, one
+    # narrow read). The test's point is unchanged: the count is constant in the range.
+    assert :counters.get(counter, 1) == 6,
            "the 3-version chain issued #{:counters.get(counter, 1)} shard_migrations queries; " <>
-             "it must be five (pre-flight + post-mark + two narrow ledger reads + one payload " <>
-             "fetch for never-seen releases) regardless of the range"
+             "it must be six (stranded check + pre-flight + post-mark + two narrow ledger reads + " <>
+             "one payload fetch for never-seen releases) regardless of the range"
   end
 
   # Expert review 2026-08-26 #28. One forward migration cost ~9 Postgres round trips, three of them

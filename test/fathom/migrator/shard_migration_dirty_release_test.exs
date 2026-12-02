@@ -132,6 +132,144 @@ defmodule Fathom.Migrator.ShardMigrationDirtyReleaseTest do
     :ok
   end
 
+  # Expert review 2026-12-01 #7. A FAILED read of the marker used to fall through to the acquire, which
+  # reads the same lock a moment later and steals a marker this read could not see. Fail closed.
+  test "a lock that cannot be READ snoozes; the migration does not proceed", %{shard: shard} do
+    seed_v1!(shard)
+    {:ok, _} = Migrator.release(2, "v2", @v2_statements)
+    {:ok, etag_before} = Storage.object_etag(shard)
+
+    Env.put!(:faulty_released_dirty, {:error, :timeout})
+
+    capture_log(fn ->
+      assert {:retry, {:released_dirty_unknown, :timeout}} = ShardMigration.run(shard, 2)
+      assert {:retry, {:released_dirty_unknown, :timeout}} = ShardMigration.revert(shard, 1)
+    end)
+
+    assert {:ok, ^etag_before} = Storage.object_etag(shard)
+    assert {:ok, %{schema_version: 1, status: "active"}} = Directory.get(shard)
+    assert Storage.lease_holder(shard) == :free, "nothing may have taken the lease"
+  end
+
+  # Expert review 2026-12-01 #18. The local drain closed `MigrationGate` with its default TTL, which a
+  # slow drop flush outlasts: the tenant's next request then re-opened the shard mid-drain and
+  # re-took the lease. The gate must cover the drain's worst case. (The TTL is shrunk to 100 ms so
+  # the pre-fix gate has lapsed by the time the flush is released.)
+  test "the gate stays closed for the whole local drain, however slow the flush", %{shard: shard} do
+    seed_v1!(shard)
+    {:ok, _} = Migrator.release(2, "v2", @v2_statements)
+    Env.put!(:migration_drain_gate_ms, 100)
+
+    {:ok, conn} = ShardExecutor.open(shard)
+    {:ok, _} = Shards.ensure(shard)
+    exec!(conn, "INSERT INTO app_thing (id, name) VALUES (9, 'dirty so the drop flushes')")
+    :ok = ShardExecutor.close(conn)
+
+    test_pid = self()
+
+    Env.put!(
+      :faulty_before,
+      {:flush,
+       fn
+         ^shard ->
+           send(test_pid, {:flushing, self()})
+
+           receive do
+             :go -> :ok
+           end
+
+         _other ->
+           :ok
+       end}
+    )
+
+    task = Task.async(fn -> ShardMigration.run(shard, 2) end)
+    assert_receive {:flushing, flusher}, 10_000
+
+    # Longer than the 100 ms TTL the pre-fix gate had, shorter than anything the fix needs.
+    Process.sleep(400)
+
+    assert Fathom.Shards.MigrationGate.closed?(shard),
+           "the gate lapsed while the drain was running"
+
+    Env.delete!(:faulty_before)
+    send(flusher, :go)
+    assert {:ok, %{to: 2}} = Task.await(task, 30_000)
+  end
+
+  # Expert review 2026-12-01 #19. `stop_renewer/1` was fire-and-forget and the release followed at
+  # once, so a renewer already inside its `renew_lease` call re-extended the lock AFTER the release and
+  # the lock named `migrator@…` for another TTL. The run must not return (and so not release) until
+  # the renewer is gone. The renewer is held inside its renew by a hook that recognises it by its link
+  # to the migrating process: the hook is global and 0-arity, and other tests' coordinators renew too.
+  test "the renewer is gone before the lease is released", %{shard: shard} do
+    seed_v1!(shard)
+    {:ok, _} = Migrator.release(2, "v2", @v2_statements)
+    Env.put!(:shard_lease_ttl_ms, 90)
+
+    test_pid = self()
+
+    task =
+      Task.async(fn ->
+        receive do
+          :start -> ShardMigration.run(shard, 2)
+        end
+      end)
+
+    task_pid = task.pid
+
+    # The migration must outlive the renewer's first tick (ttl/3 = 30 ms), or it is never reached.
+    Env.put!(:faulty_before, {:flush, fn id -> if id == shard, do: Process.sleep(200) end})
+
+    Env.put!(:faulty_renew_lease, fn ->
+      {:links, links} = Process.info(self(), :links)
+
+      if task_pid in links do
+        send(test_pid, {:renewing, self()})
+
+        receive do
+          :go -> :ok
+        end
+      end
+    end)
+
+    send(task.pid, :start)
+    assert_receive {:renewing, renewer}, 10_000
+    ref = Process.monitor(renewer)
+
+    assert Task.yield(task, 800) == nil,
+           "the migration returned (and released) while its renewer was still inside a renew"
+
+    Env.delete!(:faulty_renew_lease)
+    send(renewer, :go)
+    assert_receive {:DOWN, ^ref, :process, ^renewer, _}, 5_000
+    assert {:ok, %{to: 2}} = Task.await(task, 30_000)
+    assert Storage.lease_holder(shard) == :free
+  end
+
+  # Expert review 2026-12-01 #19, second half: one failed release at the end of a long run left the
+  # lock naming the migrator for a TTL. The release is retried, and a raise is a failure, not a crash.
+  test "a release that fails once is retried, and the lease ends free", %{shard: shard} do
+    seed_v1!(shard)
+    {:ok, _} = Migrator.release(2, "v2", @v2_statements)
+    calls = :counters.new(1, [])
+
+    Env.put!(
+      :faulty_before,
+      {:release,
+       fn id ->
+         if id == shard do
+           :counters.add(calls, 1, 1)
+           if :counters.get(calls, 1) == 1, do: raise("store blip on the first release")
+         end
+       end}
+    )
+
+    assert {:ok, %{to: 2}} = ShardMigration.run(shard, 2)
+    assert :counters.get(calls, 1) == 2
+    assert Storage.lease_holder(shard) == :free
+  end
+
   for mode <- @modes do
     describe "#{mode} keeper" do
       setup do

@@ -323,6 +323,52 @@ defmodule Fathom.Migrator do
   defp walked_back?(_release, _live_count), do: false
 
   @doc """
+  Whether a shard sitting ON the yanked version `version` must NOT be migrated forward to `target`
+  (expert review 2026-12-01 #11): its next LIVE release was captured on a template that no longer had
+  `version` applied, so replaying it onto the shard's schema (which still has `version`'s DDL) would
+  corrupt or quarantine it.
+
+  Decided from what every captured release stores, the same arithmetic as `skippable_yanked/2` read
+  the other way: the next live release's pre-capture count (`template_migration_count` minus its
+  bookkeeping inserts) differs from `version`'s post-capture count. EQUAL means it was captured on top
+  of `version` (a middle version yanked after later ones were captured; the shard may proceed).
+  Anything unknowable (no count on either release, no live release in range, `version` not yanked)
+  answers `false`, leaving the shard to the migration ledger check exactly as before.
+  """
+  @spec stranded_on_yanked?(non_neg_integer(), non_neg_integer()) :: boolean()
+  def stranded_on_yanked?(version, target) when target > version do
+    rows =
+      Repo.all(
+        from(r in Release,
+          where: r.version >= ^version and r.version <= ^target,
+          order_by: [asc: r.version],
+          select: %{
+            version: r.version,
+            yanked: r.yanked,
+            count: r.template_migration_count,
+            statements: r.statements
+          }
+        )
+      )
+
+    case rows do
+      [%{version: ^version, yanked: true, count: count} | rest] when is_integer(count) ->
+        case Enum.find(rest, &(not &1.yanked)) do
+          %{count: next_count, statements: statements} when is_integer(next_count) ->
+            next_count - Enum.count(statements, &Capture.bookkeeping?/1) != count
+
+          _ ->
+            false
+        end
+
+      _ ->
+        false
+    end
+  end
+
+  def stranded_on_yanked?(_version, _target), do: false
+
+  @doc """
   The capture-time half of #16 (expert review 2026-09-29; decided 2026-09-29): is the template about
   to record a new version on top of a YANKED one it was never walked back from?
 
@@ -839,8 +885,14 @@ defmodule Fathom.Migrator do
   `shards_at_version`, and — being above HEAD — no laggard sweep ever converges it.
   Reverts go to the current HEAD (the version the fleet reverted to), non-forced, so
   the per-shard write-age guard still protects post-cutover writes. Shards at a
-  yanked version BELOW head are ordinary laggards; the forward rollout handles them.
-  Run from `ReconcileJob`; returns `{:ok, enqueued_count}`.
+  yanked version BELOW head are NOT ordinary laggards (expert review 2026-12-01 #11, which
+  corrects this doc): they were refused an unforced revert (`writes_since_cutover`), the
+  operator walked the template back and captured a later version, and replaying that
+  version's DDL onto a schema that still has the yanked one's would corrupt or quarantine
+  them. The rollout leaves them out (`unbuildable_versions/1`), `ShardMigration.run/3`
+  refuses them with `:stranded_on_yanked` (the job cancels without quarantining), and a
+  forced `revert(yanked, target, force: true)` is what moves them. Run from `ReconcileJob`;
+  returns `{:ok, enqueued_count}`.
   """
   @spec revert_stranded() :: {:ok, non_neg_integer()}
   def revert_stranded do

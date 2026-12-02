@@ -34,6 +34,8 @@ defmodule Fathom.Snapshots do
   alias Fathom.Shards
   alias Fathom.Snapshots.Retention
 
+  require Logger
+
   @drain_timeout 30_000
 
   # The path-traversal / key-escape gate for the caller-supplied `snapshot_id`, the
@@ -213,8 +215,14 @@ defmodule Fathom.Snapshots do
                         # Align the directory to the restored file's version so it never lies about
                         # the schema (#7); a below-head version lets the laggard sweep converge it
                         # forward. Inside the lease, so it lands before anyone can re-open.
-                        reconcile_directory_schema(id, snap_version)
-                        recheck_restore_tombstone(id)
+                        restamp = reconcile_directory_schema(id, snap_version)
+
+                        # The tombstone recheck runs whatever the restamp did (an erased tenant's
+                        # recreated object must go regardless); its refusal wins, then the restamp's.
+                        case recheck_restore_tombstone(id) do
+                          :ok -> restamp
+                          refused -> refused
+                        end
 
                       other ->
                         other
@@ -390,32 +398,55 @@ defmodule Fathom.Snapshots do
     end
   end
 
+  # A FAILED RESTAMP IS REPORTED (expert review 2026-12-01 #17). Every error here used to be swallowed
+  # and `restore/3` returned `:ok`, so a Postgres failure in this window left the FILE at vN-1 while
+  # the directory said vN: the shard is invisible to `laggards/3` and to migrate-on-touch, and vN code
+  # reads a vN-1 schema until a drill or `mix fathom.directory` happens to find it, with nothing
+  # logged. The bytes have already landed and the lease is still held, so the answer is an error the
+  # caller can act on (retry the restamp, not the restore), not a rollback.
   defp reconcile_directory_schema(id, snap_version) do
     case directory_schema_version(id) do
       {:ok, v} when v != snap_version ->
         try do
-          Directory.reconcile_schema_version(id, snap_version)
+          case Directory.reconcile_schema_version(id, snap_version) do
+            {:ok, _} -> :ok
+            {:error, reason} -> restamp_failed(id, snap_version, reason)
+          end
         rescue
-          _ -> :ok
+          e -> restamp_failed(id, snap_version, e)
         catch
-          :exit, _ -> :ok
+          :exit, reason -> restamp_failed(id, snap_version, {:exit, reason})
         end
+
+      {:error, reason} ->
+        restamp_failed(id, snap_version, reason)
 
       _ ->
         :ok
     end
   end
 
-  # The directory's schema_version for `id`, or `:none` (no row, or a Postgres error — fail open).
+  defp restamp_failed(id, snap_version, reason) do
+    Logger.error(
+      "snapshot restore of #{id}: the object is restored at v#{snap_version} but the directory " <>
+        "re-stamp FAILED (#{inspect(reason)}); the shard reads as migrated to its old version " <>
+        "and the laggard sweep cannot see it — re-run `Fathom.Directory.reconcile_schema_version/2`"
+    )
+
+    {:error, {:directory_restamp_failed, reason}}
+  end
+
+  # The directory's schema_version for `id`: `{:ok, v}`, `:none` (no row: nothing to align), or
+  # `{:error, reason}` (Postgres failed: the restamp cannot be judged, which must be said, not skipped).
   defp directory_schema_version(id) do
     case Directory.get(id) do
       {:ok, %{schema_version: v}} -> {:ok, v}
       _ -> :none
     end
   rescue
-    _ -> :none
+    e -> {:error, e}
   catch
-    :exit, _ -> :none
+    :exit, reason -> {:error, {:exit, reason}}
   end
 
   @doc "Deletes a stored snapshot (idempotent)."

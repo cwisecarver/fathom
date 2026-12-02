@@ -377,6 +377,16 @@ defmodule FathomWeb.Api.TenantController do
           "shard is served on another node (#{owner}) — quiesce it there first"
         )
 
+      # The BYTES landed (expert review 2026-12-01 #17); only the directory re-stamp failed. Not a
+      # "restore failed": retrying the restore is wrong, re-stamping is right.
+      {:error, {:directory_restamp_failed, _}} ->
+        error(
+          conn,
+          :internal_server_error,
+          "the snapshot was restored, but the directory's schema_version could not be updated to " <>
+            "match; re-stamp it (Fathom.Directory.reconcile_schema_version/2) — do not retry the restore"
+        )
+
       {:error, reason} ->
         reason_error(conn, :unprocessable_entity, "restore failed", reason)
     end

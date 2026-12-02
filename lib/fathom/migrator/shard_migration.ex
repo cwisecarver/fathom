@@ -35,10 +35,15 @@ defmodule Fathom.Migrator.ShardMigration do
   this migration OPERATION so its lease owner (`migrator@<node>@<token>`) can't be merged with a
   concurrent revert's via the same-owner reclaim path (finding #9); callers pass the Oban
   `job.id` (stable across a job's retries/snoozes) — the default is a fresh per-call token.
+
+  Options: `remote_drain: false` never asks a REMOTE holder to drain (the Postgres command channel's
+  wait is up to ~46 s). For a caller with a tenant waiting on it (migrate-on-touch's inline run),
+  which must answer `{:retry, {:held, _}}` at once and let the async job do the asking (expert review
+  2026-12-01 #14). Default `true`.
   """
-  @spec run(String.t(), non_neg_integer(), term()) ::
+  @spec run(String.t(), non_neg_integer(), term(), keyword()) ::
           :ok | {:ok, map()} | {:retry, term()} | {:error, term()}
-  def run(shard_id, target, token \\ make_token()) do
+  def run(shard_id, target, token \\ make_token(), opts \\ []) do
     # Directory.get, NOT resolve (expert review #40): resolve upserts last_active_at
     # and registers unknown ids, so every rollout/reconcile sweep attempt — including
     # ones that merely snooze — phantom-bumped recency on shards no client touched
@@ -57,50 +62,76 @@ defmodule Fathom.Migrator.ShardMigration do
       {:ok, %{schema_version: v}} when v >= target ->
         :ok
 
+      # A SHARD STRANDED ON A YANKED VERSION WHOSE SUCCESSOR WAS CAPTURED WITHOUT IT (expert review
+      # 2026-12-01 #11). It sits on vN because an unforced fleet revert refused it
+      # (`writes_since_cutover`), then the operator walked the template back and captured vN+1. HEAD
+      # moved past it, so it reads as "behind", and `statement_chain(vN, vN+1)` is `[vN+1]`: vN+1's DDL
+      # replayed onto a schema that still has vN's, which the capture was never authored against.
+      # Under `:enforce` the ledger check quarantines every such tenant (re-quarantined on each
+      # cool-off requeue, and a quarantined row is invisible to a forced `revert(vN, vN-1)`); with
+      # `:warn`/`:off` it is cut over SILENTLY with the yanked column still in place and all three
+      # stamps at vN+1 (probed). The existing `:stranded_on_yanked` outcome is the right one: the job
+      # cancels without quarantining, and a forced revert still reaches the shard.
+      #
+      # ONLY WHEN PROVABLE (`Migrator.stranded_on_yanked?/2`). A shard on a yanked vN is perfectly
+      # safe to take vN+1 when vN+1 was captured on top of vN (a MIDDLE version yanked after later ones
+      # were captured, rollout_test.exs #14); the release counts say which case this is, and an
+      # unknown count leaves the shard to the ledger check as before.
       {:ok, %{schema_version: v}} ->
-        # PRE-FLIGHT chain buildability from the DIRECTORY stamp before draining (expert review
-        # 2026-09-18 #11). A yanked/unreleased INTERMEDIATE (v4 yanked, HEAD 9) makes every shard
-        # below it unbuildable, but that used to be discovered only AFTER `with_lease` drained the
-        # live coordinator (evicting a served tenant) and `do_run` pulled the full object from S3 —
-        # and since the shard stays `active`, every hourly reconcile re-did that drain+pull forever,
-        # all discarded, and the fleet never reported converged. `statement_chain/2` answers
-        # `{:error, {:unknown_version, v}}` from the release rows alone (one cheap Postgres query, no
-        # lease, no S3), so ask it FIRST and bail with the SAME result the late check produced —
-        # `shard_migration_job` maps it to `{:cancel, :unknown_version}` + telemetry, shard untouched
-        # — now without the drain/pull.
-        #
-        # Uses the directory stamp as `current`. The one shard this diverges from the old behaviour
-        # for is a CRASH-FORWARD one — file already at `target`, directory stamp stale below a version
-        # that was later yanked — which `do_run`'s `current == target -> finalize` would have
-        # self-healed. That is a rare compound event (a finalize crash between the file stamp and the
-        # directory stamp, THEN a yank of an already-applied version); the shard serves correctly from
-        # its file, and its stale stamp is exactly the case `mix fathom.directory` exists to reconcile
-        # (see `forward/9`). Trading that corner for not re-draining every genuine laggard hourly.
-        # BUILDABILITY ONLY — the chain itself is re-read inside `do_run/3` after the shard is marked
-        # `migrating` (expert review 2026-09-29 #12). See the note there.
-        case statement_chain(v, target) do
-          # The scan permit is taken BEFORE `with_lease` drains the live coordinator, and held to
-          # the end. The replay and `verify_migrated` used to wait for it inside the lease, so a busy
-          # node kept a DRAINED tenant answering `:shard_migrating` for the whole wait (up to
-          # `:background_scan_wait_ms`, twice per attempt), and each snooze re-did the drain + pull.
-          # Waiting here costs nothing: the tenant is still served. The inner `with_permit` calls
-          # then run without waiting (the gate is re-entrant per process). The cost: a node runs at
-          # most `BackgroundScanGate.cap/0` migrations at once, S3 pull and upload included.
-          {:ok, _buildable} ->
-            BackgroundScanGate.with_permit(fn ->
-              with_lease(shard_id, token, fn lease ->
-                with :ok <- refuse_if_replica_ahead(shard_id, lease) do
-                  do_run(shard_id, target, lease)
-                end
-              end)
-            end)
-
-          {:error, _} = err ->
-            err
-        end
+        if Migrator.stranded_on_yanked?(v, target),
+          do: {:error, {:stranded_on_yanked, v}},
+          else: run_preflight(shard_id, target, token, v, opts)
 
       :error ->
         {:error, :unknown_shard}
+    end
+  end
+
+  defp run_preflight(shard_id, target, token, v, opts) do
+    # PRE-FLIGHT chain buildability from the DIRECTORY stamp before draining (expert review
+    # 2026-09-18 #11). A yanked/unreleased INTERMEDIATE (v4 yanked, HEAD 9) makes every shard
+    # below it unbuildable, but that used to be discovered only AFTER `with_lease` drained the
+    # live coordinator (evicting a served tenant) and `do_run` pulled the full object from S3 —
+    # and since the shard stays `active`, every hourly reconcile re-did that drain+pull forever,
+    # all discarded, and the fleet never reported converged. `statement_chain/2` answers
+    # `{:error, {:unknown_version, v}}` from the release rows alone (one cheap Postgres query, no
+    # lease, no S3), so ask it FIRST and bail with the SAME result the late check produced —
+    # `shard_migration_job` maps it to `{:cancel, :unknown_version}` + telemetry, shard untouched
+    # — now without the drain/pull.
+    #
+    # Uses the directory stamp as `current`. The one shard this diverges from the old behaviour
+    # for is a CRASH-FORWARD one — file already at `target`, directory stamp stale below a version
+    # that was later yanked — which `do_run`'s `current == target -> finalize` would have
+    # self-healed. That is a rare compound event (a finalize crash between the file stamp and the
+    # directory stamp, THEN a yank of an already-applied version); the shard serves correctly from
+    # its file, and its stale stamp is exactly the case `mix fathom.directory` exists to reconcile
+    # (see `forward/9`). Trading that corner for not re-draining every genuine laggard hourly.
+    # BUILDABILITY ONLY — the chain itself is re-read inside `do_run/3` after the shard is marked
+    # `migrating` (expert review 2026-09-29 #12). See the note there.
+    case statement_chain(v, target) do
+      # The scan permit is taken BEFORE `with_lease` drains the live coordinator, and held to
+      # the end. The replay and `verify_migrated` used to wait for it inside the lease, so a busy
+      # node kept a DRAINED tenant answering `:shard_migrating` for the whole wait (up to
+      # `:background_scan_wait_ms`, twice per attempt), and each snooze re-did the drain + pull.
+      # Waiting here costs nothing: the tenant is still served. The inner `with_permit` calls
+      # then run without waiting (the gate is re-entrant per process). The cost: a node runs at
+      # most `BackgroundScanGate.cap/0` migrations at once, S3 pull and upload included.
+      {:ok, _buildable} ->
+        BackgroundScanGate.with_permit(fn ->
+          with_lease(
+            shard_id,
+            token,
+            fn lease ->
+              with :ok <- refuse_if_replica_ahead(shard_id, lease) do
+                do_run(shard_id, target, lease)
+              end
+            end,
+            opts
+          )
+        end)
+
+      {:error, _} = err ->
+        err
     end
   end
 
@@ -114,7 +145,9 @@ defmodule Fathom.Migrator.ShardMigration do
   unknown (`cutover_at` nil) — the revert refuses with
   `{:error, {:writes_since_cutover | :unknown_write_age, details}}` unless `opts` carries
   `force: true`. The refusal is deterministic (retrying won't change it): callers should
-  surface it to the operator, not retry.
+  surface it to the operator, not retry. A revert that would skip a version the shard lived on
+  (live v3, retained v2, asked for v1) refuses with `{:error, {:intermediate_writes_discarded,
+  details}}` the same way: the write-age guard cannot see writes made on the skipped version.
 
   Returns plain `:ok` when the revert has already fully completed (directory AND live
   file both at `to_version` — a crashed-after-cutover retry, round-2 #30): re-running
@@ -125,7 +158,8 @@ defmodule Fathom.Migrator.ShardMigration do
   def revert(shard_id, to_version, token \\ make_token(), opts \\ []) do
     force? = Keyword.get(opts, :force, false)
 
-    with :ok <- preflight_write_age(shard_id, to_version, force?) do
+    with :ok <- intermediate_guard(shard_id, to_version, force?),
+         :ok <- preflight_write_age(shard_id, to_version, force?) do
       revert_under_lease(shard_id, to_version, token, force?)
     end
   end
@@ -429,26 +463,34 @@ defmodule Fathom.Migrator.ShardMigration do
   # command poller closes `MigrationGate` for the remote form; do the same around the local drain,
   # and lift it on EVERY exit: the lease is ours (or the attempt is over) by then, and a lingering
   # gate would refuse the tenant for no reason. Keyed by the canonical id, like the gate's reader.
-  defp with_lease(shard_id, token, fun) do
+  #
+  # THE GATE COVERS THE WHOLE DRAIN (expert review 2026-12-01 #18). It was closed with the default 3 s
+  # TTL, but `Shards.drain/2` waits up to its drain timeout PLUS the exit grace for the coordinator to
+  # stop, so on a slow flush the gate lapsed mid-drain and the hot tenant's next request re-opened the
+  # shard and re-took the lease, the livelock the gate exists to prevent. Close it for the drain's
+  # whole worst case, then re-close it for the short TTL once the drain returns `:ok`, so the acquire
+  # that follows (a storage round trip) lands inside it: exactly the command poller's shape.
+  defp with_lease(shard_id, token, fun, opts \\ []) do
     gate_id =
       case Fathom.ShardId.cast(shard_id) do
         {:ok, canonical} -> canonical
         :error -> shard_id
       end
 
-    MigrationGate.close(gate_id)
+    MigrationGate.close(gate_id, Shards.drain_worst_case_ms())
 
     try do
-      drain_and_hold(shard_id, gate_id, token, fun)
+      drain_and_hold(shard_id, gate_id, token, fun, opts)
     after
       MigrationGate.open(gate_id)
     end
   end
 
-  defp drain_and_hold(shard_id, gate_id, token, fun) do
+  defp drain_and_hold(shard_id, gate_id, token, fun, opts) do
     case Shards.drain(shard_id) do
       :ok ->
-        hold_lease(shard_id, token, fun)
+        MigrationGate.close(gate_id)
+        hold_lease(shard_id, token, fun, not Keyword.get(opts, :remote_drain, true))
 
       {:error, :busy} ->
         {:retry, :shard_busy}
@@ -491,8 +533,8 @@ defmodule Fathom.Migrator.ShardMigration do
   # Read immediately before the acquire, so a keeper that dirty-releases in the gap between the two
   # is still stolen: that window is one storage round trip wide, and closing it needs the acquire
   # itself to report the marker it stole (a `Storage` contract change on both backends).
-  # `{:error, _}` (the lock cannot be read) falls through — the acquire fails the same way.
-  defp hold_lease(shard_id, token, fun, remote_drained? \\ false) do
+  # `{:error, _}` (the lock cannot be read) snoozes, below.
+  defp hold_lease(shard_id, token, fun, remote_drained?) do
     case Storage.released_dirty?(shard_id) do
       true ->
         Logger.info(
@@ -502,7 +544,20 @@ defmodule Fathom.Migrator.ShardMigration do
 
         {:retry, :released_dirty}
 
-      _clean_or_unreadable ->
+      # UNREADABLE IS NOT CLEAN (expert review 2026-12-01 #7). The marker check is the only thing
+      # standing between a migration and a keeper's acked-but-unshipped tail, and a failed READ used
+      # to fall through to the acquire, which reads the same lock a moment later and, when that read
+      # lands, steals the very marker this one could not see: stale pull, replay, cutover, and the
+      # keeper's reopen quarantines its acked writes. Fail closed: snooze like `:released_dirty`.
+      {:error, reason} ->
+        Logger.warning(
+          "shard #{shard_id}: cannot read its lock to check for a dirty-release marker " <>
+            "(#{inspect(reason)}); not migrating until it can be read"
+        )
+
+        {:retry, {:released_dirty_unknown, reason}}
+
+      false ->
         acquire_and_hold(shard_id, token, fun, remote_drained?)
     end
   end
@@ -544,7 +599,7 @@ defmodule Fathom.Migrator.ShardMigration do
           stop_renewer(renewer)
 
           # Keeps a takeover's lineage claim (expert review 2026-10-12 #3, `Storage.release_lease/3`).
-          Storage.release_lease(shard_id, lease, lease[:claim])
+          release_lease_retrying(shard_id, lease)
         end
 
       {:error, reason} ->
@@ -694,10 +749,61 @@ defmodule Fathom.Migrator.ShardMigration do
   def renew_continue?({:ok, _}), do: true
   def renew_continue?({:error, _transient}), do: true
 
+  # WAIT FOR THE RENEWER TO BE GONE (expert review 2026-12-01 #19). `:stop` was fire-and-forget and
+  # the release followed at once; a renewer inside its `renew_lease` call (a network round trip) then
+  # re-extended the lock AFTER the release, so the lock named `migrator@…` for another full TTL and
+  # every peer, handoff and the next migration attempt read `held` for a lease nobody was using. The
+  # wait is bounded (the call it may be inside is bounded by the store's own timeouts): past it the
+  # renewer is killed, since a late renew is worse than none.
+  @renewer_stop_wait_ms 10_000
+
   defp stop_renewer(pid) do
+    ref = Process.monitor(pid)
     Process.unlink(pid)
     send(pid, :stop)
-    :ok
+
+    receive do
+      {:DOWN, ^ref, :process, ^pid, _} -> :ok
+    after
+      @renewer_stop_wait_ms ->
+        Process.exit(pid, :kill)
+
+        receive do
+          {:DOWN, ^ref, :process, ^pid, _} -> :ok
+        end
+    end
+  end
+
+  # A release that fails leaves the lock naming this migrator until its TTL lapses. Three tries, short
+  # backoff: a store blip at the end of a long run must not cost every peer a TTL (expert review
+  # 2026-12-01 #19). A raise is a failure too, and nothing here may mask the migration's own result.
+  @release_attempts 3
+  defp release_lease_retrying(shard_id, lease, attempt \\ 1) do
+    result =
+      try do
+        Storage.release_lease(shard_id, lease, lease[:claim])
+      rescue
+        e -> {:error, {:release_raised, Exception.message(e)}}
+      catch
+        :exit, reason -> {:error, {:release_exited, reason}}
+      end
+
+    case result do
+      :ok ->
+        :ok
+
+      {:error, _reason} when attempt < @release_attempts ->
+        Process.sleep(200 * attempt)
+        release_lease_retrying(shard_id, lease, attempt + 1)
+
+      {:error, reason} ->
+        Logger.error(
+          "shard #{shard_id}: releasing the migrator lease FAILED after #{@release_attempts} " <>
+            "attempts (#{inspect(reason)}); the lock names this migrator until its TTL lapses"
+        )
+
+        :ok
+    end
   end
 
   # Best-effort directory liveness touch (#11); see the call site in renew_loop/4. Swallows any
@@ -948,7 +1054,14 @@ defmodule Fathom.Migrator.ShardMigration do
   # answer, which depends on the release rows and the two versions and on nothing about the shard.
   # The rollout uses it to leave unbuildable versions out of its selection (audit 2026-11-22 #14).
   @spec chain_buildable?(non_neg_integer(), non_neg_integer()) :: boolean()
-  def chain_buildable?(current, target), do: match?({:ok, _}, statement_chain(current, target))
+  #
+  # A shard stranded ON a yanked version whose successor was captured without it is unbuildable too
+  # (expert review 2026-12-01 #11): `run/3` refuses it with `:stranded_on_yanked`, so the rollout must
+  # not keep offering it.
+  def chain_buildable?(current, target),
+    do:
+      not Migrator.stranded_on_yanked?(current, target) and
+        match?({:ok, _}, statement_chain(current, target))
 
   defp statement_chain(current, target) do
     versions = Enum.to_list((current + 1)..target//1)
@@ -1328,6 +1441,42 @@ defmodule Fathom.Migrator.ShardMigration do
     {current, if(flushed == :ok, do: last_active), cutover_at}
   end
 
+  # THE WRITE-AGE GUARD ONLY SEES THE LIVE VERSION'S CUTOVER (expert review 2026-12-01 #5). A
+  # non-adjacent fleet revert, `revert(3, 1)` on a shard that went 1 -> 2 -> 3, restores `<shard>@1`:
+  # `landing_version/2` falls through to the requested version because the retained version (2) is
+  # ABOVE it. Every write made while the shard sat on v2 is then discarded, and the guard says nothing:
+  # it compares `last_active_at` with the v3 cutover, and a shard that was quiet since migrating to v3
+  # passes. The warning even names the wrong object (`@3`, where the v2-era rows are in `@2`, which
+  # retires on its own schedule), and `revert/3` yanks only `from_version`, so HEAD ends at v2 and the
+  # rollout migrates the reverted shard straight back without those rows.
+  #
+  # The signal is already in the row: `retained_version` is the version this shard was on BEFORE its
+  # last cutover, so a retained version strictly between the target and the live one means the restore
+  # source skips a version the shard really lived on. Refused unless forced, per shard (the panel's
+  # alternative, refusing the whole fleet call whenever a live release lies in between, blocks shards
+  # it would not harm). NOT refused: a chain-jumper (retained BELOW the target: it never lived on the
+  # skipped versions), a NULL retained version (unknowable, left to the existing paths), and a shard
+  # already at or below the target (the completed-revert no-op the 1e075bb2 retry relies on).
+  defp intermediate_guard(_shard_id, _to_version, true), do: :ok
+
+  defp intermediate_guard(shard_id, to_version, false) do
+    case Directory.get(shard_id) do
+      {:ok, %{schema_version: live, retained_version: retained}}
+      when is_integer(retained) and live > retained and retained > to_version ->
+        {:error,
+         {:intermediate_writes_discarded,
+          %{
+            shard_id: shard_id,
+            live_version: live,
+            retained_version: retained,
+            to_version: to_version
+          }}}
+
+      _ ->
+        :ok
+    end
+  end
+
   # Pre-flight for `revert/4` (expert review 2026-10-12 #13): the write-age guard's inputs all come
   # from the directory row, so a refusal needs no lease. Evaluated before `with_lease`, an unforced
   # revert of a shard that has been used since cutover no longer drains it, takes its lease and
@@ -1364,7 +1513,8 @@ defmodule Fathom.Migrator.ShardMigration do
 
   # A fresh operation token when the caller has no stable id (the direct lazy-migrate path); Oban
   # workers pass `job.id` instead so a snoozed/retried job reclaims its own lock.
-  defp make_token, do: System.unique_integer([:positive])
+  @doc false
+  def make_token, do: System.unique_integer([:positive])
 
   defp temp_path(shard_id, suffix) do
     # Under the reaper-swept scratch dir (expert review 2026-10-12 #17).

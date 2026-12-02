@@ -594,7 +594,15 @@ defmodule Fathom.Shards do
     # A TENANT is waiting on this checkout, so a scan permit gets a few seconds, not the two minutes
     # an Oban job gets: past it the migration degrades to the async rollout (below).
     case Fathom.Shard.BackgroundScanGate.with_wait_ms(@inline_scan_wait_ms, fn ->
-           Fathom.Migrator.ShardMigration.run(shard_id, head)
+           # `remote_drain: false`: a tenant is waiting on this checkout, and the remote-drain
+           # command wait is up to ~46 s (expert review 2026-12-01 #14). A held lease is
+           # `{:retry, {:held, _}}` at once and the async job does the asking.
+           Fathom.Migrator.ShardMigration.run(
+             shard_id,
+             head,
+             Fathom.Migrator.ShardMigration.make_token(),
+             remote_drain: false
+           )
          end) do
       :ok ->
         :ok
@@ -613,6 +621,12 @@ defmodule Fathom.Shards do
       # OLD version is exactly correct — never fail the client checkout for a
       # version the fleet just reverted away from.
       {:error, {:unknown_version, _}} ->
+        :ok
+
+      # STRANDED ON A YANKED VERSION (expert review 2026-12-01 #11): the shard is served as it is and
+      # nothing about it will change until an operator reverts it. Not an error and not worth an
+      # async job per touch: the job would cancel the same way.
+      {:error, {:stranded_on_yanked, _}} ->
         :ok
 
       # Streams opened on it between the check above and the drain: serve it, hand it to the
@@ -716,6 +730,12 @@ defmodule Fathom.Shards do
 
     :ok
   end
+
+  # The longest a default `drain/1` can take: its timeout plus the exit grace it waits after it. What a
+  # caller holding a `MigrationGate` across the drain must close it for (expert review 2026-12-01 #18).
+  @doc false
+  @spec drain_worst_case_ms() :: pos_integer()
+  def drain_worst_case_ms, do: @default_drain_ms + @default_exit_grace_ms
 
   @doc """
   Stands a shard's coordinator down so the migrator can take over: refuse new

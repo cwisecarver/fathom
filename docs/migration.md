@@ -193,7 +193,17 @@ both are now caught instead of silently forking the fleet:
   `[:fathom, :migrator, :migration_stalled]` event with `reason: :released_dirty`) and clears when
   the keeper reopens the shard and flushes. If the keeper's disk is gone for good, open the tenant
   once from any node (a request to it): that overwrites the marker — and accepts the loss of the
-  keeper's tail — and the next retry proceeds.
+  keeper's tail — and the next retry proceeds. A lock that cannot be READ is treated the same way
+  (`{:retry, {:released_dirty_unknown, reason}}`), not as "clean". Inline migrate-on-touch runs with
+  `remote_drain: false`: a lease held by another node answers `{:retry, {:held, _}}` at once and the
+  async job does the asking over the command channel.
+- **A shard on a YANKED version is not always a laggard** (expert review 2026-12-01 #11). If the next
+  live release was captured on a template that no longer had that version applied (the operator
+  walked the template back after an unforced revert refused this shard), `ShardMigration.run/3`
+  refuses it with `:stranded_on_yanked` (the job cancels without quarantining, the rollout leaves it
+  out via `unbuildable_versions/1`); only a forced `revert(yanked, target, force: true)` moves it.
+  Decided from the release counts (`Migrator.stranded_on_yanked?/2`); a middle version yanked after
+  later ones were captured ON TOP of it, or a release with no count, is unaffected.
 - **`ReconcileJob`** (hourly cron) is the key to *millions*: it asks the directory for laggards
   (`schema_version < HEAD`, `active`, and having **flushed at least once** — a row minted by a
   read-only request has no stored object to migrate, so it is not a laggard and cannot wedge
@@ -252,6 +262,11 @@ the live vN first**, and it has a **write-age force-guard**: if the directory sh
 those post-cutover writes, so the job **cancels deterministically** unless `force: true` confirms
 you are throwing them away. A revert must be a pointer flip *within the retention window* — past
 `retain_until` the old version is gone and there's nothing to flip back to.
+
+A **non-adjacent** revert (`revert(3, 1)`) is refused per shard with
+`{:intermediate_writes_discarded, ...}` when the shard took writes on the retained intermediate
+version (v2): flipping to v1 would discard them, and the write-age guard only sees v3's cutover.
+`force: true` confirms it (expert review 2026-12-01 #5).
 
 **A cold-tail shard may not be able to flip to the version you named**, and since 2026-08-26 the
 revert handles that instead of quarantining it. A forward migration retains exactly one object,

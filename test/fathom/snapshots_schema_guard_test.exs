@@ -163,6 +163,40 @@ defmodule Fathom.SnapshotsSchemaGuardTest do
     assert {:ok, %{schema_version: 0}} = Directory.get(shard)
   end
 
+  # Expert review 2026-12-01 #17. `reconcile_directory_schema/2` swallowed every error, so a Postgres
+  # failure in the restamp window left the FILE at v0 while the directory said v2, and `restore/3`
+  # returned `:ok`: the shard is invisible to the laggard sweep and to migrate-on-touch, with nothing
+  # logged. The failure is injected the way production would see it: the UPDATE raises in Postgres.
+  test "a failed directory restamp is an error, not :ok (#17)" do
+    shard = uniq()
+    on_exit(fn -> cleanup(shard) end)
+    {:ok, _} = Directory.resolve(shard)
+    seed_object(shard, 0)
+    {:ok, snap} = Snapshots.create(shard)
+    {:ok, _} = Directory.cutover(shard, 2)
+
+    Fathom.Repo.query!("""
+    CREATE OR REPLACE FUNCTION fathom_test_restamp_boom() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'restamp boom'; END $$ LANGUAGE plpgsql
+    """)
+
+    Fathom.Repo.query!("""
+    CREATE TRIGGER fathom_test_restamp_boom BEFORE UPDATE ON shards
+    FOR EACH ROW WHEN (NEW.shard_id = '#{shard}' AND NEW.schema_version = 0)
+    EXECUTE FUNCTION fathom_test_restamp_boom()
+    """)
+
+    log =
+      ExUnit.CaptureLog.capture_log(fn ->
+        assert {:error, {:directory_restamp_failed, _}} =
+                 Snapshots.restore(shard, snap, force: true)
+      end)
+
+    assert log =~ "directory re-stamp FAILED"
+    # The bytes did land: the object is v0, the directory still says 2 (the caller re-stamps).
+    assert {:ok, %{schema_version: 2}} = Directory.get(shard)
+  end
+
   test "a same-version restore needs no force and leaves the directory unchanged (#7)" do
     shard = uniq()
     on_exit(fn -> cleanup(shard) end)

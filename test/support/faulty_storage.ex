@@ -606,7 +606,15 @@ defmodule Fathom.Test.FaultyStorage do
   def lease_holder(shard_id), do: Local.lease_holder(shard_id)
 
   @impl true
-  def released_dirty?(shard_id), do: Local.released_dirty?(shard_id)
+  # `:faulty_released_dirty` forces the answer (e.g. `{:error, :timeout}`: the lock could not be READ),
+  # the unreadable-marker case of expert review 2026-12-01 #7.
+  def released_dirty?(shard_id) do
+    case Application.get_env(:fathom, :faulty_released_dirty) do
+      nil -> Local.released_dirty?(shard_id)
+      forced -> forced
+    end
+  end
+
   @impl true
   # COUNTED, so a test can prove the round trip is not made (expert review 2026-08-26 #23). The
   # acquire error now carries the steal instant, and `Shards.holder_stealable_at/4` uses it instead

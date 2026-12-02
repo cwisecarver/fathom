@@ -75,6 +75,13 @@ defmodule Mix.Tasks.Fathom.Snapshot do
           {:error, {:shard_busy, reason}} ->
             Mix.raise("refused: #{shard} is busy (#{inspect(reason)}); quiesce it first")
 
+          {:error, {:directory_restamp_failed, reason}} ->
+            Mix.raise(
+              "#{shard} WAS restored to snapshot #{id}, but the directory re-stamp failed " <>
+                "(#{inspect(reason)}); run Fathom.Directory.reconcile_schema_version/2 — do not " <>
+                "re-run the restore"
+            )
+
           {:error, reason} ->
             Mix.raise("restore failed: #{inspect(reason)}")
         end

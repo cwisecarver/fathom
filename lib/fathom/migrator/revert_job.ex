@@ -98,7 +98,8 @@ defmodule Fathom.Migrator.RevertJob do
       # args while we were executing — the jsonb update can't reach the copy this execution
       # deserialized — and going terminal would silently drop the operator's explicit force.
       # Re-check the row first; changed args snooze so the next execution runs with them.
-      {:error, {guard, details}} when guard in [:writes_since_cutover, :unknown_write_age] ->
+      {:error, {guard, details}}
+      when guard in [:writes_since_cutover, :unknown_write_age, :intermediate_writes_discarded] ->
         if row_args_changed?(id, args) do
           Logger.info("shard #{shard_id}: revert args upgraded mid-execution; re-running")
           {:snooze, 1}

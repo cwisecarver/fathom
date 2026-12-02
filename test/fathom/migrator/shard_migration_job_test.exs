@@ -1384,6 +1384,22 @@ defmodule Fathom.Migrator.ShardMigrationJobTest do
       assert [] = Fathom.Rebalancer.Commands.pending_for("remotenode")
     end
 
+    # Expert review 2026-12-01 #14. Migrate-on-touch runs the migration INLINE on a tenant's checkout,
+    # and a held lease sent it through the whole remote-drain wait (up to ~46 s) with the tenant's
+    # request parked on it. `remote_drain: false` answers `{:retry, {:held, _}}` at once, no command.
+    test "remote_drain: false answers held at once and issues no command", %{shard: shard} do
+      Env.put!(:migration_remote_drain_ms, 60_000)
+
+      {us, result} =
+        :timer.tc(fn ->
+          Fathom.Migrator.ShardMigration.run(shard, 2, 4242, remote_drain: false)
+        end)
+
+      assert {:retry, {:held, @remote_owner}} = result
+      assert us < 5_000_000
+      assert [] = Fathom.Rebalancer.Commands.pending_for("remotenode")
+    end
+
     test "the revert path drains the remote holder too", %{shard: shard} do
       # Migrate first (the remote releases), then a coordinator on the remote node re-takes the lease.
       remote = fake_remote_node(shard, :drain)
