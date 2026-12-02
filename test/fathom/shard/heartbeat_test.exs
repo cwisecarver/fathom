@@ -1168,4 +1168,93 @@ defmodule Fathom.Shard.HeartbeatTest do
                       "the lapse was broadcast to every node of the cluster"
     end
   end
+
+  # Expert review 2026-12-01 #8. Finch RAISES (`RuntimeError: Finch was unable to provide a
+  # connection within the timeout`) when its pool is exhausted, Req does not catch it, and nothing
+  # in the renew loop did: the Heartbeat died on every saturated renew and crash-looped while the
+  # pool stayed full, publishing a nil deadline (`:not_valid` for every coordinator and Session)
+  # each time. The loop was built around `{:error, _}` (2026-08-26 #14); a raise must land there.
+  describe "a store call that raises is a failed renew, not a crash (2026-12-01 #8)" do
+    setup do
+      Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+      :ok
+    end
+
+    for {label, fault} <- [
+          {"a raise (Finch pool exhausted)",
+           quote(do: fn _opts -> raise "Finch was unable to provide a connection" end)},
+          {"an exit (a pool/GenServer call timing out)",
+           quote(
+             do: fn _opts -> exit({:timeout, {GenServer, :call, [:pool, :checkout, 100]}}) end
+           )},
+          {"a throw", quote(do: fn _opts -> throw(:pool_full) end)}
+        ] do
+      test "#{label} leaves the Heartbeat alive and the loop in its failure path", %{pid: pid} do
+        Env.put!(:faulty_renew_heartbeat, unquote(fault))
+        ref = Process.monitor(pid)
+        gen_before = Heartbeat.generation()
+
+        log =
+          capture_log(fn ->
+            send(pid, :renew)
+            # `:sys.get_state/1` exits if the process died handling `:renew`.
+            _ = :sys.get_state(pid)
+          end)
+
+        refute_received {:DOWN, ^ref, :process, ^pid, _},
+                        "the Heartbeat crashed on a store call that raised"
+
+        assert Process.whereis(Fathom.Shard.Heartbeat) == pid, "the Heartbeat was restarted"
+        assert Heartbeat.generation() >= gen_before
+        assert log =~ "heartbeat renew failed" or log =~ "renew", "the failure was not reported"
+
+        # And it recovers on its own once the store answers again.
+        Application.delete_env(:fathom, :faulty_renew_heartbeat)
+        send(pid, :renew)
+        _ = :sys.get_state(pid)
+        assert Heartbeat.valid_for_write?(Heartbeat.generation()) in [:ok, :revalidate]
+      end
+    end
+  end
+
+  # Expert review 2026-12-01 #21. The previous-incarnation RECHECK is a `send_after` to the Heartbeat
+  # itself, but `clear_previous_incarnation/0` overwrote the nonce file before it ran. A Heartbeat
+  # that crashed inside its first renew interval restarted with `prev == current`, scheduled nothing,
+  # and left the predecessor's fresh heartbeat in place.
+  describe "a crash before the previous-incarnation recheck keeps the recheck alive (2026-12-01 #21)" do
+    test "the predecessor's nonce stays in the file until the recheck has run" do
+      inc_file = Path.join(Path.dirname(Fathom.Shard.db_path("x")), ".incarnation")
+      prev_content = File.read(inc_file)
+      File.mkdir_p!(Path.dirname(inc_file))
+      File.write!(inc_file, "crashnonce77")
+      prev_owner = "#{node()}#crashnonce77"
+      {:ok, _} = Storage.renew_heartbeat(prev_owner, 60_000)
+
+      on_exit(fn ->
+        Storage.clear_heartbeat(prev_owner)
+
+        case prev_content do
+          {:ok, c} -> File.write!(inc_file, c)
+          _ -> File.rm(inc_file)
+        end
+      end)
+
+      :ok = stop_supervised(Fathom.Shard.Heartbeat)
+      pid = start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_crash_prev)
+      _ = :sys.get_state(pid)
+
+      assert {:ok, %{expires_at_ms: prev_exp}} = Storage.read_heartbeat(prev_owner)
+
+      # The Heartbeat has booted, scheduled its recheck, and NOT yet run it: the file must still name
+      # the predecessor, so a restart in this window re-judges it.
+      assert File.read!(inc_file) == "crashnonce77",
+             "the nonce file was overwritten before the recheck ran, so a crash here loses the recheck"
+
+      # The recheck runs: only now does the file take this incarnation's nonce.
+      ref = attach_recheck()
+      send(pid, {:clear_previous_incarnation, prev_owner, prev_exp})
+      assert_receive {:recheck, ^ref, ^prev_owner, :cleared}, 2_000
+      assert File.read!(inc_file) == Heartbeat.incarnation()
+    end
+  end
 end

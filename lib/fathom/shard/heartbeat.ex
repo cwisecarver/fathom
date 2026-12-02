@@ -829,11 +829,11 @@ defmodule Fathom.Shard.Heartbeat do
   end
 
   defp attempt_renew(state, _deadline, budget, 1) do
-    Storage.renew_heartbeat(state.owner, state.ttl_ms, budget_ms: budget)
+    safe_renew(state, budget)
   end
 
   defp attempt_renew(state, deadline, budget, attempts_left) do
-    case Storage.renew_heartbeat(state.owner, state.ttl_ms, budget_ms: budget) do
+    case safe_renew(state, budget) do
       # 3-tuple: {:ok, heartbeat, store_now} (expert review 2026-09-05 #16 — the store clock rides
       # along for owner-skew detection in do_renew/1).
       {:ok, _, _} = ok ->
@@ -851,6 +851,26 @@ defmodule Fathom.Shard.Heartbeat do
           error
         end
     end
+  end
+
+  # A STORE CALL THAT RAISES IS A FAILED ATTEMPT, NOT A CRASH (expert review 2026-12-01 #8). The
+  # loop above was built to survive a full connection pool (2026-08-26 #14): each attempt is
+  # budgeted by `pool_timeout`, and an `{:error, _}` is retried within the cycle. But when Finch runs
+  # out of connections it RAISES (`RuntimeError: Finch was unable to provide a connection within the
+  # timeout`), Req does not catch it, and nothing between here and `S3.renew_heartbeat` did, so the
+  # Heartbeat process died. Probed: the restarted process published a nil deadline (every coordinator
+  # and Session read `:not_valid`: flushes stopped, commit acks refused node-wide), each restart bumped
+  # the lapse generation so every open shard sent a revalidation PUT into the SAME full pool, and
+  # `handle_continue(:renew)` hit it again: a crash loop for as long as the saturation lasted, while the
+  # stored heartbeat was still valid for most of its TTL. A raise, throw or exit now returns the error
+  # tuple the loop already handles, so the in-cycle retry and the deadline logic apply unchanged.
+  defp safe_renew(state, budget) do
+    Storage.renew_heartbeat(state.owner, state.ttl_ms, budget_ms: budget)
+  rescue
+    e -> {:error, {:renew_raised, Exception.message(e)}}
+  catch
+    :exit, reason -> {:error, {:renew_exited, reason}}
+    kind, reason -> {:error, {:renew_thrown, kind, reason}}
   end
 
   # The persisted-generation key for `owner` (see init/1 — restart continuity).
@@ -879,8 +899,15 @@ defmodule Fathom.Shard.Heartbeat do
           :ok
       end
 
-    File.mkdir_p!(Path.dirname(path))
-    File.write(path, current)
+    # The nonce is written NOW only when there is nothing left to re-check. With a `{:recheck, ...}`
+    # pending, the predecessor's nonce STAYS in the file until the recheck has run (it writes the
+    # current one when it finishes; `recheck_previous_incarnation/2`). The recheck is only a
+    # `send_after` to this process, so a Heartbeat that crashed before it fired (plausible during the
+    # boot-time pool saturation of 2026-12-01 #8) used to restart with `prev == current`, schedule
+    # nothing, and leave the predecessor's fresh heartbeat and this node's previously held shards
+    # `{:held, old_owner}` for up to TTL + steal margin (expert review 2026-12-01 #21). Left in place,
+    # the restart judges the predecessor again and re-arms the recheck.
+    if action == :ok, do: write_incarnation(path, current)
     action
   rescue
     e ->
@@ -896,6 +923,11 @@ defmodule Fathom.Shard.Heartbeat do
   # shards stealable while it keeps serving (split-brain), so refuse loudly and leave it. Rescued so
   # a storage exception logs and returns rather than crashing (harmless in a supervised child, but
   # it keeps the crash report out of the logs).
+  defp write_incarnation(path, current) do
+    File.mkdir_p!(Path.dirname(path))
+    File.write(path, current)
+  end
+
   defp recheck_previous_incarnation(prev_owner, prev_exp) do
     result =
       case Storage.read_heartbeat(prev_owner) do
@@ -918,6 +950,10 @@ defmodule Fathom.Shard.Heartbeat do
         _ ->
           :absent
       end
+
+    # Now the predecessor has been judged, whatever the verdict: this incarnation's nonce replaces its
+    # own (see `clear_previous_incarnation/0`).
+    write_incarnation(incarnation_file(), incarnation())
 
     # Observable completion of the OFF-PROCESS recheck (expert review 2026-09-05 #25): nothing
     # awaits the task otherwise, so this is how a test — or an operator — sees the outcome land.
