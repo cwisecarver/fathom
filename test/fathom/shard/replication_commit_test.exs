@@ -398,6 +398,31 @@ defmodule Fathom.Shard.ReplicationCommitTest do
              "the retry must reuse the surviving Session"
     end
 
+    # Expert review 2026-12-01 #20. `ensure_started/3` stopped any registered Session whose value was
+    # not the caller's `coordinator`, without asking whether that coordinator was still alive. A
+    # stream holding a DEAD coordinator's pid across a force-stop and reopen therefore killed the NEW
+    # coordinator's healthy Session (its in-flight commits got `:session_down`, its next Session
+    # started with empty follower state) and started one for the corpse.
+    test "a commit from a dead coordinator does not replace the live coordinator's Session",
+         ctx do
+      %{id: id, coordinator: coordinator, wal: wal} = heartbeat_session!(ctx)
+
+      [{session, ^coordinator}] =
+        Registry.lookup(Fathom.Shard.Replication.SessionRegistry, id)
+
+      dead = spawn(fn -> :ok end)
+      ref = Process.monitor(dead)
+      assert_receive {:DOWN, ^ref, :process, ^dead, _}
+
+      assert {:error, :coordinator_down} = Session.commit(id, wal, dead)
+
+      assert [{^session, ^coordinator}] =
+               Registry.lookup(Fathom.Shard.Replication.SessionRegistry, id),
+             "a stale caller replaced the live coordinator's Session"
+
+      assert Process.alive?(session)
+    end
+
     # #23 symptom: with the Heartbeat process DOWN, `heartbeat_ok` read the exit as `:ok`, so a
     # crash loop that renews nothing left commit acks ungated while peers could steal.
     test "a down Heartbeat past its last good deadline refuses the ack", ctx do

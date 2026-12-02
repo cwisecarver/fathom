@@ -97,6 +97,9 @@ defmodule Fathom.Shard.Replication.Shipper do
     waiters: %{},
     # Shards whose waiter is a seed, not a push. Excluded from the watchdog.
     seeds: MapSet.new(),
+    # `shard_id => {seeder_pid, monitor_ref}`: the process that owns a seed's waiter, watched so a
+    # seeder that dies mid-stream does not strand it (expert review 2026-12-01 #10).
+    seed_monitors: %{},
     chunk_calls: MapSet.new()
   ]
 
@@ -305,7 +308,10 @@ defmodule Fathom.Shard.Replication.Shipper do
       send(from, {:repl_reply, state.id, {:reject, shard, :disconnected, 0}})
     end
 
-    {:reply, :ok, %{state | waiters: %{}, seeds: MapSet.new(), reply_check: nil}}
+    for {_shard, {_pid, mon}} <- state.seed_monitors, do: Process.demonitor(mon, [:flush])
+
+    {:reply, :ok,
+     %{state | waiters: %{}, seeds: MapSet.new(), seed_monitors: %{}, reply_check: nil}}
   end
 
   def handle_call({:seed_chunk, _shard_id, _frame}, _from, %{sock: nil} = state),
@@ -453,11 +459,23 @@ defmodule Fathom.Shard.Replication.Shipper do
       # reject the inline failure branch used to send.
       Writer.frame(state.writer, Protocol.encode_seed_begin(s), nil, 0)
 
+      # THE SEEDER IS WATCHED (expert review 2026-12-01 #10). Its waiter was cleared only by the
+      # follower's answer (given only after `seed_end` or `seed_abort`), `drop/2` and `retire/1`, and a
+      # seeder that died mid-stream sends neither: `Session.terminate/2` killing it when its coordinator
+      # stops, `watch_session`, `expire_seeds` after 120 s (the path meant to "allow a fresh one"), or a
+      # `stream_seed` error other than `:checkpoint_during_seed`. The entry then stayed forever: every
+      # later push and `seed_begin` for that shard on this link was refused `:already_in_flight`, the
+      # reply watchdog ignores seeds, and the Shipper is node-global so a REOPENED shard inherited the
+      # wedge. One wedged follower silently removes the shard's redundancy margin; two fail every commit
+      # with FILO_NO_QUORUM until the TCP link happens to drop. See `seeder_down/3`.
+      mon = Process.monitor(from)
+
       {:noreply,
        %{
          state
          | waiters: Map.put(state.waiters, s.shard_id, from),
-           seeds: MapSet.put(state.seeds, s.shard_id)
+           seeds: MapSet.put(state.seeds, s.shard_id),
+           seed_monitors: Map.put(state.seed_monitors, s.shard_id, {from, mon})
        }}
     end
   end
@@ -588,6 +606,16 @@ defmodule Fathom.Shard.Replication.Shipper do
   # connect, so the ordinary backoff and retry apply.
   def handle_info({:DOWN, mon, :process, pid, reason}, %{connecting: {pid, mon}} = state),
     do: {:noreply, finish_connect(%{state | connecting: nil}, {:error, {:connect_task, reason}})}
+
+  # A SEEDER DIED (expert review 2026-12-01 #10). Matched on the monitor reference, so a DOWN from
+  # anything else falls through to the catch-all.
+  def handle_info({:DOWN, mon, :process, pid, _reason}, %{seed_monitors: monitors} = state)
+      when map_size(monitors) > 0 do
+    case Enum.find(monitors, fn {_shard, {p, m}} -> p == pid and m == mon end) do
+      {shard, _} -> {:noreply, seeder_down(state, shard, pid)}
+      nil -> {:noreply, state}
+    end
+  end
 
   # Stale socket / stale writer events land here on purpose. See the guards above.
   def handle_info(_, state), do: {:noreply, state}
@@ -822,6 +850,8 @@ defmodule Fathom.Shard.Replication.Shipper do
       send(from, {:repl_reply, state.id, {:reject, shard, :disconnected, 0}})
     end
 
+    for {_shard, {_pid, mon}} <- state.seed_monitors, do: Process.demonitor(mon, [:flush])
+
     # Seed-chunk calls the dead writer will never report (#14). `:disconnected` is what a chunk
     # sent on this now-socketless link answers anyway.
     for from <- state.chunk_calls, do: GenServer.reply(from, {:error, :disconnected})
@@ -839,6 +869,7 @@ defmodule Fathom.Shard.Replication.Shipper do
         writer_budget: nil,
         waiters: %{},
         seeds: MapSet.new(),
+        seed_monitors: %{},
         chunk_calls: MapSet.new(),
         reply_check: nil
     }
@@ -901,7 +932,41 @@ defmodule Fathom.Shard.Replication.Shipper do
 
       {from, waiters} ->
         send(from, {:repl_reply, state.id, msg})
-        %{state | waiters: waiters, seeds: MapSet.delete(state.seeds, shard)}
+
+        %{
+          release_seed_monitor(state, shard)
+          | waiters: waiters,
+            seeds: MapSet.delete(state.seeds, shard)
+        }
+    end
+  end
+
+  defp release_seed_monitor(state, shard) do
+    case Map.pop(state.seed_monitors, shard) do
+      {nil, _} ->
+        state
+
+      {{_pid, mon}, monitors} ->
+        Process.demonitor(mon, [:flush])
+        %{state | seed_monitors: monitors}
+    end
+  end
+
+  # The seeder that owns `shard`'s waiter is gone. If it still owns the waiter, tell the follower to
+  # DISCARD the half-received seed (`seed_abort`) and park the waiter on THIS process until the
+  # follower answers. Not deleted outright: the follower answers an abort, `reply_to/3` matches
+  # answers by shard id, and an answer with no waiter parked would complete the NEXT push's waiter
+  # instead (rig 2026-10-03, the hazard `seed_frame`'s comment describes). Parked on `self()`, the
+  # answer is `send`-ed here and the catch-all `handle_info/2` discards it. A disconnect clears
+  # everything through `drop/2`, as before.
+  defp seeder_down(state, shard, pid) do
+    state = %{state | seed_monitors: Map.delete(state.seed_monitors, shard)}
+
+    if Map.get(state.waiters, shard) == pid and state.writer != nil do
+      Writer.frame(state.writer, seed_frame(shard, :abort), nil, 0)
+      %{state | waiters: Map.put(state.waiters, shard, self())}
+    else
+      state
     end
   end
 end

@@ -229,13 +229,26 @@ defmodule Fathom.Shard.Replication.Session do
       [{pid, ^coordinator}] ->
         {:ok, pid}
 
+      # A CALLER WHOSE COORDINATOR IS GONE MUST NOT REPLACE THE LIVE ONE'S SESSION (expert review
+      # 2026-12-01 #20). A stream still holding a dead coordinator's pid across a force-stop and
+      # reopen reaches this branch against the NEW coordinator's healthy Session, and the stop below
+      # is for a predecessor of THIS caller's coordinator, not a successor. It killed the live Session
+      # (the new coordinator's in-flight commits got `:session_down`, its next Session started with
+      # empty follower state: the "fresh Session mid-life" shape `shard.ex` argues against) and then
+      # started one for the dead coordinator, which exits on its DOWN at once. Narrows the race rather
+      # than closing it: the coordinator can die between this check and the stop.
       [{pid, _other}] ->
-        if System.monotonic_time(:millisecond) < deadline do
-          stop_and_wait(pid, deadline)
-          Process.sleep(1)
-          ensure_started(shard_id, coordinator, deadline)
-        else
-          {:error, :stale_session}
+        cond do
+          not Process.alive?(coordinator) ->
+            {:error, :coordinator_down}
+
+          System.monotonic_time(:millisecond) < deadline ->
+            stop_and_wait(pid, deadline)
+            Process.sleep(1)
+            ensure_started(shard_id, coordinator, deadline)
+
+          true ->
+            {:error, :stale_session}
         end
 
       [] ->

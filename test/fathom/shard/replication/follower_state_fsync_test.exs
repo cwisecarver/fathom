@@ -64,6 +64,13 @@ defmodule Fathom.Shard.Replication.FollowerStateFsyncTest do
     seed!(ctx.name, ctx.id)
 
     assert_received {:synced, :seed}, "the seed temps were renamed into place without a datasync"
+
+    # Expert review 2026-12-01 #13: the renames themselves are made durable too. Without the
+    # directory fsync a follower that acked a seed and then datasynced pushes could lose the `.db`
+    # rename to an OS crash, and an ABSENT `.db` reads as "definitely nothing" to recovery.
+    assert_received {:synced, :seed_dir},
+                    "the seed's renames were never made durable (no directory fsync)"
+
     assert_received {:synced, :lineage}, "the lineage file was written without an fsync"
     assert_received {:synced, :ordinal}, "the ordinal file was written without an fsync"
 

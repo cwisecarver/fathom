@@ -2399,7 +2399,8 @@ defmodule Fathom.Shard.Replication.Follower do
     with :ok <- invalidate_db_position(name, shard_id),
          :ok <- rm_if_present(wal),
          :ok <- Fathom.FS.rename(state.db_temp, db),
-         :ok <- Fathom.FS.rename(state.wal_temp, wal) do
+         :ok <- Fathom.FS.rename(state.wal_temp, wal),
+         :ok <- sync_seed_dir(db) do
       seeded =
         FollowerLog.seeded(
           state.epoch,
@@ -4385,17 +4386,32 @@ defmodule Fathom.Shard.Replication.Follower do
   # written fsync-then-rename. Off (the default) is unchanged: RAM-ack, durability from replica
   # count.
   #
-  # NOT DONE: an fsync of the DIRECTORY after the seed's `.db`/`-wal` renames. (The earlier reason
-  # given here, that the BEAM cannot open a directory for fsync, was wrong: `Fathom.FS.sync_dir/1`
-  # does it, expert review 2026-11-07 #27, and `Storage.atomic_write/2` now uses it for the state
-  # files below.) Left undone for the seed itself because losing its renames to an OS crash leaves
-  # the PREVIOUS file (or none), which recovery treats as an older replica or no replica — never as
-  # torn bytes under a whole-looking name.
+  # THE DIRECTORY IS SYNCED AFTER THE SEED'S RENAMES, with the flag on (expert review 2026-12-01
+  # #13; `sync_seed_dir/1`). This used to say "NOT DONE", on the argument that losing the renames to an
+  # OS crash leaves the PREVIOUS file (or none), which recovery treats as an older replica or no
+  # replica, never as torn bytes under a whole-looking name. True of the BYTES, wrong about the
+  # ANSWER: a follower that acked a seed and then fsynced pushes into its `-wal` lost the `.db`
+  # rename, and after the reboot an ABSENT `.db` is `nil` to `derive/3` — "definitely nothing", which
+  # counts toward recovery's `N - Q + 1` floor — while the acked commits it had datasynced are
+  # unreachable. The 2026-10-28 shape through the absent branch. (The earlier reason for leaving it,
+  # that the BEAM cannot open a directory for fsync, was wrong too: `Fathom.FS.sync_dir/1` does it,
+  # 2026-11-07 #27.) One directory fsync per seed install, never per push.
   defp sync_seed_temps(state) do
     if fsync?() do
       with :ok <- :file.datasync(state.db_fd),
            :ok <- :file.datasync(state.wal_fd) do
         emit_state_sync(:seed)
+      end
+    else
+      :ok
+    end
+  end
+
+  defp sync_seed_dir(db) do
+    if fsync?() do
+      with :ok <- Fathom.FS.sync_dir(Path.dirname(db)) do
+        emit_state_sync(:seed_dir)
+        :ok
       end
     else
       :ok
