@@ -259,9 +259,24 @@ defmodule Fathom.HranaAuth do
   # (fail-closed refuse, round-2 #25 — not a term-ordering accident).
   defp version_ok?(_version, :unavailable), do: false
 
-  defp version_ok?(version, {floor, bumped_at}) do
-    version >= floor or (version == floor - 1 and within_grace?(bumped_at))
-  end
+  defp version_ok?(version, {floor, bumped_at}),
+    do: version >= min_live_version(floor, bumped_at)
+
+  @doc """
+  The lowest token version that still verifies against `floor` right now: the floor itself, or
+  `floor - 1` while a graceful rotate's `bumped_at` is within `:hrana_rotation_grace_ms`. The ONE
+  definition `version_ok?/2` and the issuance ledger (`Ledger.outstanding/1`, the sweep's selection)
+  share (expert review 2026-12-01 #12): the ledger read the floor alone, so a token minted before a
+  graceful rotate, still verifying for up to an hour, was neither listed nor revoked by the incident
+  sweeps.
+  """
+  @spec min_live_version(pos_integer(), DateTime.t() | nil) :: integer()
+  def min_live_version(floor, bumped_at),
+    do: if(within_grace?(bumped_at), do: floor - 1, else: floor)
+
+  @doc "The instant before which a rotate's `bumped_at` no longer grants grace (see `min_live_version/2`)."
+  @spec grace_cutoff() :: DateTime.t()
+  def grace_cutoff, do: DateTime.add(DateTime.utc_now(), -rotation_grace_ms(), :millisecond)
 
   defp within_grace?(%DateTime{} = bumped_at),
     do: DateTime.diff(DateTime.utc_now(), bumped_at, :millisecond) < rotation_grace_ms()

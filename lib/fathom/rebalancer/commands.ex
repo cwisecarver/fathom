@@ -46,6 +46,7 @@ defmodule Fathom.Rebalancer.Commands do
   @spec complete(Command.t(), String.t(), String.t() | nil) ::
           {:ok, Command.t()} | {:error, :already_terminal | Ecto.Changeset.t()}
   def complete(%Command{} = command, status, detail \\ nil) do
+    detail = clip_detail(detail)
     changeset = Command.changeset(command, %{status: status, detail: detail})
 
     if changeset.valid? do
@@ -60,6 +61,23 @@ defmodule Fathom.Rebalancer.Commands do
       {:error, changeset}
     end
   end
+
+  # `detail` is a varchar(255) and callers interpolate `inspect(reason)` (a drain failure, a Postgres
+  # error, an unmatched term), which routinely runs past it. An over-long value raised
+  # `Postgrex.Error` (string_data_right_truncation) out of `complete/3`, so the command stayed
+  # `pending` and the migrator or handoff that awaited it read "unresponsive node" for what was a
+  # finished, failed command (expert review 2026-12-01 #16). Clip it: the head of the reason is the
+  # part an operator needs, and a terminal status must always land.
+  @detail_max 255
+  defp clip_detail(detail) when is_binary(detail) do
+    # Codepoints, not graphemes: the column's limit is in characters (codepoints).
+    case String.codepoints(detail) do
+      cps when length(cps) > @detail_max -> Enum.join(Enum.take(cps, @detail_max - 1)) <> "…"
+      _ -> detail
+    end
+  end
+
+  defp clip_detail(other), do: other
 
   @doc "The command by id, or nil."
   @spec get(integer()) :: Command.t() | nil
@@ -86,6 +104,8 @@ defmodule Fathom.Rebalancer.Commands do
   @doc "Cancels command `id` only if it is still `pending` (a racing completion is never overwritten)."
   @spec cancel_if_pending(integer(), String.t()) :: non_neg_integer()
   def cancel_if_pending(id, detail) do
+    detail = clip_detail(detail)
+
     {n, _} =
       Repo.update_all(
         from(c in Command, where: c.id == ^id and c.status == "pending"),

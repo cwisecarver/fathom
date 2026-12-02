@@ -25,6 +25,26 @@ defmodule Fathom.Rebalancer.CommandsTest do
     assert Commands.pending_for("fathom2") == [], "completed commands drop out of the queue"
   end
 
+  # Expert review 2026-12-01 #16. `detail` is a varchar(255) and callers interpolate `inspect(reason)`,
+  # which runs past it; the over-long value raised Postgres' string_data_right_truncation out of
+  # `complete/3`, so a FINISHED command stayed `pending` and its waiter read "unresponsive node".
+  test "an over-long detail is clipped and the terminal status still lands" do
+    long = String.duplicate("é", 600)
+
+    {:ok, a} = Commands.issue("clip_a", "fathom2", "drain")
+    assert {:ok, failed} = Commands.complete(a, "failed", "drain failed (#{long})")
+    assert failed.status == "failed"
+    assert String.length(failed.detail) == 255
+    assert String.starts_with?(failed.detail, "drain failed (")
+
+    {:ok, b} = Commands.issue("clip_b", "fathom2", "drain")
+    assert 1 = Commands.cancel_if_pending(b.id, "migrator gave up: #{long}")
+    assert %{status: "cancelled", detail: detail} = Commands.get(b.id)
+    assert String.length(detail) == 255
+
+    assert {:error, {:command_failed, _}} = Commands.await(a.id, timeout_ms: 200)
+  end
+
   test "await returns on a terminal status and times out otherwise" do
     {:ok, ok} = Commands.issue("s", "n", "drain")
     {:ok, _} = Commands.complete(ok, "done", "drained")

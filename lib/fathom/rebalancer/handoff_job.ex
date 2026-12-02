@@ -66,7 +66,32 @@ defmodule Fathom.Rebalancer.HandoffJob do
     # (2026-09-14). It was always best-effort (correctness is the target's cold-open), and affinity
     # now prefers a target that already holds an A2 replica — so the target is usually warm anyway.
     # The handoff is now flip → drain.
+    #
+    # A RAISE ON THE LAST ATTEMPT MUST STILL SETTLE THE PIN (expert review 2026-12-01 #24). The
+    # settle/revert below only runs on an `{:error, _}` RETURN. A raise (`Commands.issue/3` failing on
+    # a Postgres blip, `LbApply.apply!/0` raising, a MatchError) went straight to Oban, which discards
+    # the job on its last attempt with the override still pinned: the LB sends the tenant to the
+    # target while the source still holds the lease, and nothing ever reverts it. Earlier attempts
+    # re-raise as before (Oban retries); the last one settles first, then the raise is the reason.
+    try do
+      handoff(shard, from, to, q, attempt, max)
+    catch
+      kind, reason ->
+        if attempt >= max,
+          do: settle_crashed(shard, from, to, {kind, reason}, max),
+          else: :erlang.raise(kind, reason, __STACKTRACE__)
+    end
+  end
 
+  defp settle_crashed(shard, from, to, reason, max) do
+    Logger.error(
+      "rebalance: handoff #{shard} #{from} -> #{to} crashed on its last attempt: #{inspect(reason)}"
+    )
+
+    settle_or_revert(shard, from, to, reason, max)
+  end
+
+  defp handoff(shard, from, to, q, attempt, max) do
     # Gate the drain on a confirmed live flip (finding #11): draining the source while the
     # LB still routes to it (flip not applied) would strand the shard. pin_and_flip fails
     # when the map/reload couldn't be applied, and then drain is skipped.
@@ -225,18 +250,18 @@ defmodule Fathom.Rebalancer.HandoffJob do
     end
   end
 
-  # The drain await must exceed the poller's WORST-CASE drain — its `command_drain_ms` budget
-  # plus `Fathom.Shards.drain`'s coordinator-shutdown safety net (+30s) — so a legitimately
-  # slow-but-succeeding drain isn't mislabeled a timeout, which would trigger a premature
-  # Oban retry (duplicate drain, #5/#7) or a spurious revert (#4). Ordering (finding #8):
-  # handoff_drain_timeout_ms ≥ command_drain_ms + shutdown grace. Derived from
-  # command_drain_ms so the invariant holds if an operator tunes it; an explicit
+  # The drain await must exceed the poller's WORST-CASE drain: the poll that picks the command up
+  # (up to `command_poll_ms`) plus its `task_timeout/0` (`command_drain_ms` budget + the coordinator-
+  # shutdown safety net), so a legitimately slow-but-succeeding drain isn't mislabeled a timeout, which
+  # would trigger a premature Oban retry (duplicate drain, #5/#7) or a spurious revert (#4). That is
+  # exactly `CommandPoller.drain_await_ms/0`, which the migrator's remote drain already waits (expert
+  # review 2026-12-01 #32: this one omitted the poll, so the two sizings of one wait disagreed).
+  # Ordering (finding #8): handoff_drain_timeout_ms ≥ the poller's worst case; an explicit
   # :handoff_drain_timeout_ms wins (operator owns the ordering then).
-  @shutdown_grace_ms 35_000
   @doc false
-  @spec drain_timeout() :: pos_integer()
+  @spec drain_timeout() :: number()
   def drain_timeout do
     Application.get_env(:fathom, :handoff_drain_timeout_ms) ||
-      Application.get_env(:fathom, :command_drain_ms, 10_000) + @shutdown_grace_ms
+      Fathom.Rebalancer.CommandPoller.drain_await_ms()
   end
 end

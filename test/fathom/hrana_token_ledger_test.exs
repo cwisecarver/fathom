@@ -91,6 +91,62 @@ defmodule Fathom.HranaTokenLedgerTest do
     end
   end
 
+  # Expert review 2026-12-01 #12. `HranaAuth.version_ok?/2` honours the graceful-rotate grace
+  # (`floor - 1` verifies for `:hrana_rotation_grace_ms`), but the ledger read the floor alone, so a
+  # token minted before a rotate, still verifying for up to an hour, was invisible to `outstanding/1`
+  # and skipped by the compromise-response sweep. And an INNER join dropped every mint for an id with
+  # no directory row, though a floor-less shard verifies at 1.
+  describe "the grace version and floor-less shards (#12)" do
+    test "a token inside a graceful rotate's grace window is outstanding and swept" do
+      id = shard("grace")
+      Env.put!(:hrana_auth, :required)
+      :ets.delete_all_objects(HranaAuth.verify_cache_table())
+      {:ok, _} = Directory.resolve(id)
+      {:ok, old_token} = HranaAuth.token_for(id)
+      {:ok, _new_token} = HranaAuth.rotate(id)
+      backdate(id, -3600)
+
+      assert {:ok, _} = HranaAuth.authorize(id, old_token),
+             "fixture: the old token still verifies"
+
+      assert [%{token_version: 1}, %{token_version: 2}] =
+               Enum.sort_by(Ledger.outstanding(id), & &1.token_version)
+
+      cutoff = DateTime.add(DateTime.utc_now(), -60, :second)
+      assert {:ok, 1} = HranaAuth.revoke_issued_before(cutoff, async: false)
+
+      assert {:error, _} = HranaAuth.authorize(id, old_token),
+             "the sweep must kill the grace token"
+    end
+
+    test "once the grace window has closed the previous version is no longer outstanding" do
+      id = shard("graceover")
+      {:ok, _} = Directory.resolve(id)
+      {:ok, _} = HranaAuth.token_for(id)
+      Env.put!(:hrana_rotation_grace_ms, 0)
+      {:ok, _} = HranaAuth.rotate(id)
+
+      assert [%{token_version: 2}] = Ledger.outstanding(id)
+    end
+
+    test "a mint for an id with no directory row is still selected" do
+      id = shard("norow")
+
+      {:ok, _} =
+        %Fathom.HranaAuth.Issuance{}
+        |> Fathom.HranaAuth.Issuance.changeset(%{
+          shard_id: id,
+          token_version: 1,
+          minted_at: DateTime.add(DateTime.utc_now(), -3600, :second),
+          expires_at: DateTime.add(DateTime.utc_now(), 3600, :second)
+        })
+        |> Fathom.Repo.insert()
+
+      cutoff = DateTime.add(DateTime.utc_now(), -60, :second)
+      assert id in Enum.to_list(Ledger.stream_issued_before(cutoff))
+    end
+  end
+
   describe "time-scoped bulk revoke" do
     test "revokes only shards with an outstanding token minted before the cutoff" do
       old_shard = shard("old")

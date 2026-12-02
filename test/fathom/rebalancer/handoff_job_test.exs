@@ -85,15 +85,48 @@ defmodule Fathom.Rebalancer.HandoffJobTest do
     assert Commands.cancel_pending_drains(shard) == 0, "no pending drain left after revert"
   end
 
+  # Expert review 2026-12-01 #24. The revert only ran on an `{:error, _}` RETURN; a RAISE (here the
+  # command insert failing in Postgres) went to Oban, which discarded the job on its last attempt with
+  # the override still pinned, so the LB kept sending the tenant to a target that never took it.
+  test "a raise on the last attempt still reverts the pin; earlier attempts still raise", %{
+    shard: shard,
+    node: node
+  } do
+    Repo.query!("""
+    CREATE OR REPLACE FUNCTION fathom_test_cmd_boom() RETURNS trigger AS $$
+    BEGIN RAISE EXCEPTION 'command insert boom'; END $$ LANGUAGE plpgsql
+    """)
+
+    Repo.query!("""
+    CREATE TRIGGER fathom_test_cmd_boom BEFORE INSERT ON rebalance_commands
+    FOR EACH ROW WHEN (NEW.shard_id = '#{shard}') EXECUTE FUNCTION fathom_test_cmd_boom()
+    """)
+
+    args = %{"shard_id" => shard, "from_node" => node, "to_node" => node, "q_per_s" => 500.0}
+
+    assert_raise Postgrex.Error, fn -> perform_job(HandoffJob, args, attempt: 1) end
+
+    assert Overrides.for_shard(shard).failed_at == nil,
+           "an earlier attempt leaves the pin for the retry"
+
+    assert {:cancel, _} = perform_job(HandoffJob, args, attempt: 3)
+    assert %{failed_at: %DateTime{}} = Overrides.for_shard(shard)
+  end
+
   test "drain await is ordered above the poller's worst-case drain (#8)" do
     # The poller drains via Shards.drain(id, command_drain_ms), whose safety net adds +30s
     # (coordinator shutdown). If the handoff's await were shorter, a slow-but-succeeding
     # drain would be mislabeled a timeout → premature retry (duplicate drain) / spurious
     # revert. The default must exceed command_drain_ms + 30s.
     Env.put!(:command_drain_ms, 10_000)
+    Env.put!(:command_poll_ms, 1_000)
     Env.delete!(:handoff_drain_timeout_ms)
+    Env.delete!(:command_task_timeout_ms)
 
-    assert HandoffJob.drain_timeout() >= 10_000 + 30_000
+    # Expert review 2026-12-01 #32: it is also ABOVE the 1 s poll that picks the command up, i.e. the
+    # same wait the migrator's remote drain uses (it used to omit the poll).
+    assert HandoffJob.drain_timeout() >= 1_000 + 10_000 + 30_000
+    assert HandoffJob.drain_timeout() == CommandPoller.drain_await_ms()
 
     # An explicit override wins (operator owns the ordering).
     Env.put!(:handoff_drain_timeout_ms, 12_345)

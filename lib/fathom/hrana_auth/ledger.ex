@@ -88,12 +88,15 @@ defmodule Fathom.HranaAuth.Ledger do
   """
   @spec outstanding(String.t()) :: [Issuance.t()]
   def outstanding(shard_id) do
-    floor = Fathom.Directory.token_version(shard_id) || 1
+    # The GRACE version counts (expert review 2026-12-01 #12): while a graceful rotate's window is open
+    # a token at `floor - 1` still verifies, so it is outstanding. `{nil, nil}` = no directory row = 1.
+    {floor, bumped_at} = Fathom.Directory.token_floor_info(shard_id)
+    min_version = Fathom.HranaAuth.min_live_version(floor || 1, bumped_at)
     now = DateTime.utc_now()
 
     Repo.all(
       from i in Issuance,
-        where: i.shard_id == ^shard_id and i.token_version >= ^floor,
+        where: i.shard_id == ^shard_id and i.token_version >= ^min_version,
         where: is_nil(i.expires_at) or i.expires_at > ^now,
         order_by: [desc: i.minted_at]
     )
@@ -143,6 +146,7 @@ defmodule Fathom.HranaAuth.Ledger do
   @spec stream_issued_before(DateTime.t(), pos_integer()) :: Enumerable.t()
   def stream_issued_before(%DateTime{} = cutoff, page_size \\ 1_000) do
     now = DateTime.utc_now()
+    grace_cutoff = Fathom.HranaAuth.grace_cutoff()
 
     Stream.resource(
       fn -> "" end,
@@ -150,11 +154,21 @@ defmodule Fathom.HranaAuth.Ledger do
         ids =
           Repo.all(
             from i in Issuance,
-              join: s in Fathom.Directory.Shard,
+              left_join: s in Fathom.Directory.Shard,
               on: s.shard_id == i.shard_id,
+              where: i.minted_at < ^cutoff and i.shard_id > ^last,
+              # The shard's lowest still-verifying version (`HranaAuth.min_live_version/2` in SQL):
+              # its floor, minus one while the rotate's grace window is open; a mint for an id with no
+              # directory row (a floor-less shard verifies at 1) is still selected (expert review
+              # 2026-12-01 #12). A NULL `bumped_at` (a hard revoke) compares NULL, so no grace.
               where:
-                i.minted_at < ^cutoff and i.token_version >= s.token_version and
-                  i.shard_id > ^last,
+                i.token_version >=
+                  fragment(
+                    "coalesce(?, 1) - CASE WHEN ? > ? THEN 1 ELSE 0 END",
+                    s.token_version,
+                    s.token_version_bumped_at,
+                    type(^grace_cutoff, :utc_datetime_usec)
+                  ),
               where: is_nil(i.expires_at) or i.expires_at > ^now,
               distinct: true,
               order_by: [asc: i.shard_id],
