@@ -128,6 +128,41 @@ defmodule Fathom.Shard.TempReaperTest do
         do: refute(File.exists?(f), "an unowned stale promotion temp must be reaped: #{f}")
   end
 
+  # Expert review 2026-12-01 #22. The ownership exemption spared `.pull.dl.N` / `.pull.tmp.N` for as
+  # long as a coordinator was registered for the shard, so a download task killed mid-stream (its
+  # numbered name is never reaped by the open) outlived every later coordinator of a busy tenant. An
+  # in-flight download's mtime advances with each write: past the hour it is a dead writer's. The
+  # COMPLETED `.db.pull` keeps the unbounded exemption (a rename keeps the download's old mtime;
+  # `pull_temp_vanish_test` pins it).
+  test "an hour-stale in-flight pull temp is reaped under a live coordinator; the completed .pull is not",
+       %{path: path} do
+    id = Path.basename(path, ".db")
+    dl = path <> ".pull.dl.99"
+    tmp = path <> ".pull.tmp.3"
+    done = path <> ".pull"
+    on_exit(fn -> Enum.each([dl, tmp, done], &File.rm/1) end)
+
+    start_supervised!(TempReaper)
+    _ = TempReaper.sweep()
+
+    for f <- [dl, tmp, done] do
+      File.write!(f, "bytes")
+      File.touch!(f, {{2020, 1, 1}, {0, 0, 0}})
+    end
+
+    {:ok, _} = Registry.register(Fathom.ShardRegistry, id, nil)
+    assert TempReaper.sweep() >= 2
+
+    refute File.exists?(dl), "a dead download's temp outlived an hour under a live coordinator"
+    refute File.exists?(tmp)
+    assert File.exists?(done), "the completed .pull lost its unbounded ownership exemption"
+
+    # A download still being written is not stale.
+    File.write!(dl, "bytes")
+    _ = TempReaper.sweep()
+    assert File.exists?(dl)
+  end
+
   test "a sweep reaps an aged orphan in the scratch dir, file or dir, and keeps a fresh one" do
     start_supervised!(TempReaper)
     _ = TempReaper.sweep()

@@ -171,6 +171,27 @@ defmodule Fathom.RestoreDrillJobTest do
              "a drill fork was left behind; repeated runs would grow the directory unbounded"
     end
 
+    # Expert review 2026-12-01 #15. With local retention on, the scratch fork's idle stop keeps its clean
+    # `.db` (+ `.etag` + `.retained`) in the data dir, and the purge only reaches the store: one
+    # shard-sized file per sampled shard per run that nothing owns and the retention budget then
+    # spends on warm copies of nobody.
+    test "the scratch fork's retained LOCAL copy is removed with it", %{id: id} do
+      Env.put!(:shard_retain_local_bytes, 64 * 1024 * 1024)
+      Env.put!(:shard_retain_min_bytes, 0)
+      seed(id, ["CREATE TABLE kv (v TEXT)", "INSERT INTO kv VALUES ('a')"])
+
+      assert {:ok, _} = RestoreDrillJob.run_full_drill(5)
+
+      leaked =
+        for name <- File.ls!(Fathom.Shard.data_dir()),
+            [scratch, _] <- [String.split(name, ".db", parts: 2)],
+            Directory.scratch_id?(scratch),
+            do: name
+
+      assert leaked == [],
+             "the drill left the scratch fork's local files behind: #{inspect(leaked)}"
+    end
+
     # Audit 2026-11-22 #13. The drill checks the fork out twice and each checkout buffers a Recorder
     # touch; a flush landing AFTER `hard_delete` re-inserts the row as an ordinary `active` v0 shard
     # (scratch = false), which the sweep and `exclude_scratch` never match. Test config turns

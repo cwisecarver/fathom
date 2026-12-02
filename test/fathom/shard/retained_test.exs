@@ -426,6 +426,40 @@ defmodule Fathom.Shard.RetainedTest do
     assert Retained.stats().count == 1
   end
 
+  # Expert review 2026-12-01 #23. A coordinator that dies between `claim/2` and `settle_claim!/1` leaves
+  # `.retained.open`: not indexed (the marker has the other name), so no budget evicts it, and read as
+  # clean, so nothing flushes it. Only a later open of the same tenant noticed it. The reaper's listing
+  # now puts a claimed copy with NO coordinator back under the budget, and leaves one an open owns.
+  test "a claimed copy stranded by a dead coordinator is put back under the budget", %{id: id} do
+    path = fixture!("#{id}s", 1_000)
+    File.write!(Retained.claimed_marker(path), "")
+    {:ok, names} = File.ls(Shard.data_dir())
+
+    Retained.reconcile(names, Shard.data_dir())
+    assert Retained.stats().count == 1
+
+    assert File.exists?(Retained.marker(path)), "the stranded claim was not restored"
+    refute Retained.claimed?(path)
+
+    Application.put_env(:fathom, :shard_retain_local_bytes, 500)
+    assert Retained.enforce() == 0
+    refute File.exists?(path), "a restored copy must be evictable like any other"
+  end
+
+  test "a claimed copy an open currently owns is left alone", %{id: id} do
+    owned_id = "#{id}t"
+    path = fixture!(owned_id, 1_000)
+    File.write!(Retained.claimed_marker(path), "")
+    {:ok, _} = Registry.register(Fathom.ShardRegistry, owned_id, nil)
+    {:ok, names} = File.ls(Shard.data_dir())
+
+    Retained.reconcile(names, Shard.data_dir())
+    assert Retained.stats().count == 0
+
+    assert Retained.claimed?(path), "the reaper took a claim out from under a live open"
+    refute File.exists?(Retained.marker(path))
+  end
+
   # Audit 2026-11-28 #2. A discard makes the open COLD, and only a warm open settles the claim, so the
   # marker used to outlive the discarded copy and sit beside the cold-pulled file the coordinator then
   # served. A dirty death there read as a retained reopen next time: seeded clean, never re-flushed.

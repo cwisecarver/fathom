@@ -852,6 +852,7 @@ defmodule Fathom.RestoreDrillJob do
 
     case purged do
       :ok ->
+        remove_local_files(scratch)
         _ = Directory.hard_delete(scratch)
         :ok
 
@@ -869,6 +870,30 @@ defmodule Fathom.RestoreDrillJob do
   catch
     :exit, r ->
       Logger.warning("restore drill (FULL): scratch cleanup of #{scratch} exited: #{inspect(r)}")
+  end
+
+  # THE LOCAL COPY GOES TOO (expert review 2026-12-01 #15). With retention on, the scratch fork's idle
+  # stop RETAINS its clean `.db` (plus `.etag` and the `.retained` marker) in the data dir; the purge
+  # above only reaches the STORE. Each drill run (and so each sampled shard) then left a shard-sized
+  # file that nothing owns: the scratch row is hard-deleted, so the reaper's retention sweep indexes it
+  # as an ordinary retained entry and keeps it until the byte budget evicts it, displacing real tenants'
+  # warm copies. Every file of the id is removed by name (`<id>.db*`: the db, -wal, -shm, .etag,
+  # .retained, .retained.open), the same set `Tenants.rm_local/1` erases for a deleted tenant. Only
+  # after the purge succeeded: a failed purge keeps the row for the sweep and the copy with it.
+  defp remove_local_files(scratch) do
+    dir = Fathom.Shard.data_dir()
+
+    case Fathom.FS.list_dir_isolated(dir) do
+      {:ok, names} ->
+        for name <- names, [^scratch, _rest] <- [String.split(name, ".db", parts: 2)] do
+          Fathom.FS.rm(Path.join(dir, name))
+        end
+
+        :ok
+
+      {:error, _} ->
+        :ok
+    end
   end
 
   # The fork was checked out twice, and every checkout buffers a `Directory.Recorder` touch (and the

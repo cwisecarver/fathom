@@ -211,7 +211,20 @@ defmodule Fathom.Shard.TempReaper do
     # and retries rather than serving wrong bytes. The other owned families
     # keep the unbounded exemption: their temps' mtime can legitimately be far in the past (a download's
     # mtime survives a rename; a forward clock step), and the open reaps their leftovers by name.
-    {capped, unbounded} = Enum.split_with(owned, &String.contains?(&1, ".db.promote."))
+    #
+    # THE IN-FLIGHT PULL TEMPS ARE CAPPED THE SAME WAY (expert review 2026-12-01 #22): `.db.pull.dl.N` (the
+    # streaming download) and `.db.pull.tmp.N` are written by a task, and a KILLED task strands one
+    # that no later open reaps by name (the open removes the deterministic `.db.pull`, not the
+    # numbered `.dl.N`), while the ownership exemption above spared it for as long as the tenant stayed
+    # busy: shard-sized, per kill. Unlike the COMPLETED `.db.pull` (a rename keeps the download's old
+    # mtime, which is why it stays unbounded) an in-flight download's mtime advances with every
+    # write, so an hour of silence is a dead writer.
+    {capped, unbounded} =
+      Enum.split_with(owned, fn name ->
+        String.contains?(name, ".db.promote.") or String.contains?(name, ".db.pull.dl.") or
+          String.contains?(name, ".db.pull.tmp.")
+      end)
+
     _ = unbounded
 
     reaped =

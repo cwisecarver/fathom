@@ -273,7 +273,22 @@ defmodule Fathom.Shard.Retained do
         {id, Path.join(dir, id <> ".db")}
       end
 
+    # A CLAIMED copy (`.db.retained.open`) with no coordinator registered for its id is stranded
+    # (expert review 2026-12-01 #23): the coordinator that claimed it died between the claim and
+    # the settle (or its `restore_claim/2` failed). It is not indexed (the marker is the claimed
+    # name), so no budget ever evicts it; `unflushed_local?/1` reads it as clean, so nothing flushes
+    # or reopens it; and only a later open of the SAME tenant would find it. A cold tenant's
+    # shard-sized copy then sits for good. Put it back under the budget, the way a pre-open stop
+    # does: the server decides, because only it serializes with `claim/2`.
+    claimed =
+      for name <- names, String.ends_with?(name, ".db.retained.open") do
+        id = String.replace_suffix(name, ".db.retained.open", "")
+        {id, Path.join(dir, id <> ".db")}
+      end
+
     GenServer.cast(__MODULE__, {:reconcile, found})
+    if claimed != [], do: GenServer.cast(__MODULE__, {:stranded_claims, claimed})
+    :ok
   end
 
   @doc "Synchronously evict down to the budget; returns the bytes still retained. Test seam."
@@ -309,6 +324,43 @@ defmodule Fathom.Shard.Retained do
       end)
 
     {:noreply, evict_over_budget(state)}
+  end
+
+  # Runs INSIDE the server so it is serialized with `handle_call({:claim, ...})`: a coordinator
+  # registers its id BEFORE it claims, so "no registration, checked here" means no open is between
+  # the claim and its settle that this could rename out from under. A registry lookup that raises
+  # (the table is being rebuilt) reads as "owned": skipping costs one sweep, restoring under a live
+  # open costs a claimed copy mis-marked clean.
+  def handle_cast({:stranded_claims, claimed}, state) do
+    state =
+      Enum.reduce(claimed, state, fn {id, path}, acc ->
+        if coordinator_registered?(id), do: acc, else: restore_stranded(acc, id, path)
+      end)
+
+    {:noreply, evict_over_budget(state)}
+  end
+
+  # `restore_claim/2`'s work, indexed in place (it casts to this very server, which would land after
+  # the caller's next call).
+  defp restore_stranded(state, id, path) do
+    claimed = claimed_marker(path)
+
+    case Fathom.FS.stat(path) do
+      {:ok, %File.Stat{size: bytes}} ->
+        if Fathom.FS.rename(claimed, marker(path)) == :ok,
+          do: put_entry(state, id, path, bytes, now_ms()),
+          else: state
+
+      _ ->
+        Fathom.FS.rm(claimed)
+        state
+    end
+  end
+
+  defp coordinator_registered?(id) do
+    Registry.lookup(Fathom.ShardRegistry, id) != []
+  rescue
+    ArgumentError -> true
   end
 
   @impl true
