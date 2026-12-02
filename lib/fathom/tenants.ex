@@ -126,8 +126,7 @@ defmodule Fathom.Tenants do
          :ok <- refuse_scratch(id, []),
          :ok <- refuse_if_taken(id),
          {:ok, warnings} <- dns_safety(id),
-         {:ok, row} <- Directory.resolve(id),
-         :ok <- require_registered_active(row),
+         {:ok, _row} <- Directory.register_new(id),
          :ok <- seed_floor_or_rollback(id),
          :ok <- fork_or_rollback(id) do
       tenant_result(id, warnings, opts)
@@ -665,13 +664,6 @@ defmodule Fathom.Tenants do
         err
     end
   end
-
-  # provision's own `resolve/1` can return a row that is not active when a delete won a race between
-  # the taken-check and the resolve (expert review 2026-10-12 #29). Refuse it rather than fork onto a
-  # tombstone and hand out a token for it.
-  defp require_registered_active(%{status: "active"}), do: :ok
-  defp require_registered_active(%{status: "deleted"}), do: {:error, :tombstoned}
-  defp require_registered_active(_row), do: {:error, :already_exists}
 
   # Runs the fork (when enabled) and maps its outcome CLASS to whether provision succeeds, reusing
   # `Shards.report_fork/2` for the same alarm + telemetry the traffic-minted birth path emits. The

@@ -114,6 +114,52 @@ defmodule Fathom.Directory do
   end
 
   @doc """
+  Registers a shard that must NOT exist yet — the arbiter for `Tenants.provision/2` (expert review
+  2026-12-01 #2). `resolve/2` is an upsert and returns `{:ok, row}` whether or not this call created
+  the row, so two provisions of one id that both passed the taken-check read each got `{:ok, _}` and
+  a token for one database (198 of 200 concurrent pairs in the probe; the loser's rollback then also
+  deleted the winner's row). An `ON CONFLICT DO NOTHING` insert with `returning: true` hands back a
+  struct with a nil `id` when it lost, which is the one signal that says WHO created the row.
+
+  Returns `{:ok, row}` for the caller that inserted it, `{:error, :already_exists}` for one that
+  lost to a live row, `{:error, :tombstoned}` when the row it lost to is a deleted one (the
+  resurrection guard), or `{:error, changeset}` for an invalid id.
+
+  Deliberately NOT a change to `resolve/2`: traffic-minted rows and the Recorder depend on its
+  upsert, and it is on the directory hot path.
+  """
+  @spec register_new(String.t()) ::
+          {:ok, Shard.t()} | {:error, :already_exists | :tombstoned | Ecto.Changeset.t()}
+  def register_new(shard_id) do
+    now = DateTime.utc_now()
+
+    result =
+      %Shard{}
+      |> Shard.changeset(%{
+        shard_id: shard_id,
+        schema_version: 0,
+        status: "active",
+        last_active_at: now,
+        scratch: false
+      })
+      |> Repo.insert(on_conflict: :nothing, conflict_target: :shard_id, returning: true)
+
+    case result do
+      {:ok, %Shard{id: nil}} ->
+        case get(shard_id) do
+          {:ok, %{status: "deleted"}} -> {:error, :tombstoned}
+          _ -> {:error, :already_exists}
+        end
+
+      {:ok, %Shard{} = row} ->
+        {:ok, row}
+
+      {:error, _} = error ->
+        error
+    end
+  end
+
+  @doc """
   The Postgres server's clock, now — the ONE clock `last_active_at` and `cutover_at` are stamped
   from (expert review 2026-10-12 #8). `clock_timestamp()`, not `now()`: `now()` is the start of the
   enclosing transaction, which is frozen for a whole test under the SQL sandbox and lags inside any
