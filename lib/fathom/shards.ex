@@ -778,7 +778,7 @@ defmodule Fathom.Shards do
         result =
           case await_coordinator_exit(pid, ref, drain_timeout + @default_exit_grace_ms) do
             {:error, :exit_timeout} -> {:error, :busy}
-            :ok -> stopped_clean(shard_id)
+            :ok -> stopped_clean(shard_id, false)
             other -> other
           end
 
@@ -1229,7 +1229,7 @@ defmodule Fathom.Shards do
       #
       # Unless it went away LEAVING a local copy — a drop whose own flush failed (#13 above).
       :exit, {reason, _} when reason in [:noproc, :normal, :shutdown] ->
-        stopped_clean(shard_id)
+        stopped_clean(shard_id, remote?)
 
       # A SELF-FENCE (or any `{:shutdown, _}` stop: a lost lease, a failed open) with the call still
       # queued is NOT a clean stop (expert review 2026-11-07 #50). `terminate/2` replies
@@ -1240,7 +1240,8 @@ defmodule Fathom.Shards do
       # object after being told it was current. The coordinator is gone and the holder unknown, which
       # is exactly the no-coordinator state: a kept local copy, then the remote holder check. It
       # cannot answer `:ok` over a dirty marker (`RemoteFlush.free_or_unflushed/1`). A `:normal` /
-      # `:shutdown` exit above stays `stopped_clean/1`: those stops flushed on their way out.
+      # `:shutdown` exit above goes to `stopped_clean/2`: those stops flushed on their way out, unless
+      # that flush found the lease gone (2026-12-01 #9), which it then asks the remote holder about.
       :exit, {{:shutdown, _}, _} ->
         flush_without_coordinator(shard_id, remote?)
 
@@ -1257,10 +1258,22 @@ defmodule Fathom.Shards do
   # A clean stop deletes the local file. One still there means the stop kept it (its drop flush
   # failed), or a fresh coordinator has already warm-opened it — either way this call did not make
   # it durable, and the error is retryable (the retry finds the running coordinator and flushes it).
-  defp stopped_clean(shard_id) do
-    if kept_local_copy?(shard_id),
-      do: {:error, :unflushed_local_copy},
-      else: :ok
+  #
+  # A STOP THAT SELF-FENCED LOOKS CLEAN TOO (expert review 2026-12-01 #9). `terminate/2` of an idle
+  # stop, a drain or a SIGTERM that learns it was superseded in its drop flush QUARANTINES the dirty
+  # copy (`.fenced.*`) and still exits `:normal`; no local copy is left to say so. A `flush_now`
+  # queued behind it was answered `:ok` while another node held the lease and the writes (the #50
+  # failure reached by a second route, probed at 80b03e30). So a clean stop with no local copy asks
+  # what a missing coordinator always asks: who holds the lease, and is it dirty (`RemoteFlush`). A
+  # free lease is `:ok`, so a genuinely clean drop costs one lease read. `remote: false` callers
+  # (the command poller executing a remote flush) still get `:ok`, as they do with no coordinator.
+  # `drain/2` passes `false`: it reports that the coordinator EXITED, not that the object is current.
+  defp stopped_clean(shard_id, remote?) do
+    cond do
+      kept_local_copy?(shard_id) -> {:error, :unflushed_local_copy}
+      remote? -> Fathom.Shards.RemoteFlush.flush(shard_id)
+      true -> :ok
+    end
   end
 
   # Wait up to `exit_wait_ms` for the coordinator to exit after a drain request, cleaning
