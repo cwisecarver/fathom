@@ -152,9 +152,18 @@ defmodule Fathom.Migrator.Copy do
   # is parked for the operator (progress log 2026-12-01 #1).
   #
   # A missing extension (a dev build without cargo) is logged, not fatal, like the tenant backstop.
+  defp positive_int_env(key, default) do
+    case Application.get_env(:fathom, key, default) do
+      n when is_integer(n) and n > 0 -> n
+      _ -> default
+    end
+  end
+
   defp harden_replay(conn) do
-    deadline = Application.get_env(:fathom, :replay_statement_timeout_ms, 1_800_000)
-    length = Application.get_env(:fathom, :replay_limit_length, 64 * 1024 * 1024)
+    # Positive integers only: the values are spliced into SQL text (the extension functions take a
+    # literal), so a wrong type from a future env wiring must fall back, never become SQL.
+    deadline = positive_int_env(:replay_statement_timeout_ms, 1_800_000)
+    length = positive_int_env(:replay_limit_length, 64 * 1024 * 1024)
 
     case Connection.exec(
            conn,

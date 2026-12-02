@@ -433,6 +433,7 @@ defmodule Fathom.Shard.RetainedTest do
   test "a claimed copy stranded by a dead coordinator is put back under the budget", %{id: id} do
     path = fixture!("#{id}s", 1_000)
     File.write!(Retained.claimed_marker(path), "")
+    File.touch!(Retained.claimed_marker(path), System.os_time(:second) - 2 * 3_600)
     {:ok, names} = File.ls(Shard.data_dir())
 
     Retained.reconcile(names, Shard.data_dir())
@@ -444,6 +445,20 @@ defmodule Fathom.Shard.RetainedTest do
     Application.put_env(:fathom, :shard_retain_local_bytes, 500)
     assert Retained.enforce() == 0
     refute File.exists?(path), "a restored copy must be evictable like any other"
+  end
+
+  # The coordinator's own `claim/2` skips the server when it sees no `.retained` marker, so a registry
+  # check alone is racy (an open that registers just after it looks); a FRESH claim is never touched.
+  test "a freshly claimed copy is left alone even with no coordinator registered", %{id: id} do
+    path = fixture!("#{id}f", 1_000)
+    File.write!(Retained.claimed_marker(path), "")
+    {:ok, names} = File.ls(Shard.data_dir())
+
+    Retained.reconcile(names, Shard.data_dir())
+    assert Retained.stats().count == 0
+
+    assert Retained.claimed?(path)
+    refute File.exists?(Retained.marker(path))
   end
 
   test "a claimed copy an open currently owns is left alone", %{id: id} do

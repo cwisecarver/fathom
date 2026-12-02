@@ -342,7 +342,29 @@ defmodule Fathom.Shard.Retained do
 
   # `restore_claim/2`'s work, indexed in place (it casts to this very server, which would land after
   # the caller's next call).
+  #
+  # AGED, TOO. The registry check and the rename are atomic against `claim/2` (both run here), but
+  # the coordinator's own `claim/2` is skipped when it sees no `.retained` marker BEFORE entering the
+  # server: one that registered just after our lookup and looked just before our rename would open
+  # the file believing it unclaimed while the rename gave it a `.retained` marker, the state audit
+  # 2026-11-28 #2 exists to prevent. A claim older than `@stranded_claim_min_age_s` belongs to no open
+  # in progress (an open holds a claim for seconds), so that window cannot be hit.
+  @stranded_claim_min_age_s 3_600
+
   defp restore_stranded(state, id, path) do
+    claimed = claimed_marker(path)
+    cutoff = System.system_time(:second) - @stranded_claim_min_age_s
+
+    case Fathom.FS.stat(claimed, time: :posix) do
+      {:ok, %File.Stat{mtime: mtime}} when mtime < cutoff ->
+        restore_stranded_aged(state, id, path)
+
+      _fresh_or_gone ->
+        state
+    end
+  end
+
+  defp restore_stranded_aged(state, id, path) do
     claimed = claimed_marker(path)
 
     case Fathom.FS.stat(path) do
