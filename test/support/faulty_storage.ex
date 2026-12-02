@@ -219,7 +219,10 @@ defmodule Fathom.Test.FaultyStorage do
   defp renew_after_own_write(shard_id, lease, ttl_ms) do
     case Local.check_lease(shard_id, lease) do
       :ok -> do_renew(shard_id, lease, ttl_ms)
-      _ -> {:error, :superseded}
+      # A failed READ of the lock is unknown, not superseded (expert review 2026-12-01 #4): the real
+      # store passes it through as the caller's transient. `check_lease` already answers
+      # `{:error, :superseded}` for a lock that moved or is gone.
+      {:error, _} = verdict_or_unknown -> verdict_or_unknown
     end
   end
 

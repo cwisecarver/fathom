@@ -126,6 +126,45 @@ defmodule Fathom.ShardReleaseRetryTest do
         assert S3EtagStore.etag_of(store, lock_key(shard)) == nil
       end
 
+      # Expert review 2026-12-01 #25 (a lead of the OTP panel's #1). Finch RAISES when its pool is
+      # exhausted. The release runs in a `Task`; a raise there became `{:exit, _}` and went straight to
+      # `release_failed`, skipping the retry ladder that exists for exactly a flaky store, so a full
+      # pool at stop time stranded the lock behind a live heartbeat.
+      test "a RAISE from the release call (Finch pool exhausted) is a failed attempt and is retried",
+           %{shard: shard, store: store} do
+        pid = open_written!(shard, unquote(mode))
+        assert Shard.dirty?(pid), "fixture: this is the flush-then-drop path"
+        assert_lock_ours!(shard, store)
+
+        raised = start_supervised!({Agent, fn -> 0 end}, id: :release_raises)
+        lock = lock_key(shard)
+
+        Env.put!(S3,
+          bucket: "b",
+          region: "us-east-1",
+          access_key_id: "k",
+          secret_access_key: "s",
+          endpoint: "https://s3.example",
+          path_style: true,
+          req_plug: fn conn ->
+            if conn.method == "DELETE" and String.ends_with?(conn.request_path, lock) and
+                 Agent.get_and_update(raised, &{&1, &1 + 1}) == 0 do
+              raise "Finch was unable to provide a connection within the timeout"
+            else
+              S3EtagStore.serve(conn, store)
+            end
+          end
+        )
+
+        capture_log(fn -> assert Shards.drain(shard, 5_000) == :ok end)
+
+        assert Agent.get(raised, & &1) >= 2,
+               "fixture: the release DELETE was not attempted again after the raise"
+
+        assert Storage.lease_holder(shard) == :free,
+               "a raise from the release call skipped the retry ladder and stranded the lock"
+      end
+
       test "a lost reply on the release DELETE after a CLEAN drop is retried",
            %{shard: shard, store: store} do
         pid = open_written!(shard, unquote(mode))

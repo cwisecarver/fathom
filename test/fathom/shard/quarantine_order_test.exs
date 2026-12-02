@@ -117,7 +117,12 @@ defmodule Fathom.Shard.QuarantineOrderTest do
       assert fenced == [shard <> ".db-wal", shard <> ".db-shm", shard <> ".db"]
     end
 
-    test "a failed -wal rename leaves no half-quarantine: no .fenced .db beside a stranded WAL",
+    # EXPERT REVIEW 2026-12-01 #3: this test used to assert ONLY that no `.fenced.*` file existed, and
+    # passed against the defect it now pins. On a failed rename `rename_fenced!/1` DELETED the whole
+    # copy ("dropping local copy"): no half-quarantine, but also no data, and the acked write existed
+    # nowhere (the object is the thief's lineage). Since `move_aside/2` is all-or-nothing an error
+    # means nothing moved, so the copy must still be exactly where it was, readable, with its row.
+    test "a failed -wal rename leaves no half-quarantine and KEEPS the copy with its acked write",
          %{shard: shard} do
       Application.put_env(:fathom, :shard_idle_ms, 60_000)
 
@@ -130,6 +135,16 @@ defmodule Fathom.Shard.QuarantineOrderTest do
 
       assert Path.wildcard(local_db(shard) <> ".fenced.*") == [],
              "the .db was moved aside although its -wal could not follow it"
+
+      assert File.exists?(local_db(shard)),
+             "the failed quarantine DELETED the only copy of the acked, un-flushed write"
+
+      {:ok, conn} = Fathom.Shard.Connection.open(local_db(shard))
+
+      assert {:ok, %{rows: [["acked"]]}} =
+               Fathom.Shard.Connection.query(conn, "SELECT v FROM kv", [])
+
+      Fathom.Shard.Connection.close(conn)
     end
   end
 end

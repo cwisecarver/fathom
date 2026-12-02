@@ -4565,7 +4565,7 @@ defmodule Fathom.Shard do
   end
 
   defp retry_release(release_fun, ladder) do
-    case release_fun.() do
+    case safe_release(release_fun) do
       {:error, _} = error ->
         case ladder do
           [] ->
@@ -4579,6 +4579,18 @@ defmodule Fathom.Shard do
       done ->
         done
     end
+  end
+
+  # A release call that RAISES is a failed attempt (expert review 2026-12-01 #25): Finch raises when
+  # its pool is exhausted and Req does not catch it, so the release Task used to crash into
+  # `{:exit, _}` and `release_failed`, skipping the ladder that exists for a flaky store. Same cause
+  # and same shape as `Heartbeat.safe_renew/2` (#8).
+  defp safe_release(release_fun) do
+    release_fun.()
+  rescue
+    e -> {:error, {:release_raised, Exception.message(e)}}
+  catch
+    :exit, reason -> {:error, {:release_exited, reason}}
   end
 
   defp release_budget_ms, do: div(settle_yield_ms(), 4)
@@ -5360,12 +5372,28 @@ defmodule Fathom.Shard do
 
         :ok
 
+      # KEEP THE COPY (expert review 2026-12-01 #3). Since `move_aside/2` became all-or-nothing
+      # (2026-11-07 #83) an error means NOTHING moved: the whole intact `.db`/`-wal` is still here and
+      # is the only place the acked-but-unflushed writes live. This branch used to `drop_local/1` it
+      # ("dropping local copy"), so an ENOSPC/EIO/EACCES on the rename destroyed exactly what the
+      # quarantine exists to keep, and with `conns > 0` unlinked it under live streams. Every other
+      # quarantine keeps the copy on a failed rename (`Fork.quarantine_copy!`, `Integrity.
+      # quarantine_corrupt!`, `keep_local_release_lease/3`): the NEXT OPEN then arbitrates it against
+      # the stored object through its provenance sidecar, which is why that sidecar (and the `.etag`)
+      # are left too. A tombstoned tenant never reaches here (`erase_fenced!/1` above).
       {:error, _} = error ->
         Logger.error(
-          "shard #{state.id}: fence quarantine FAILED (#{inspect(error)}); dropping local copy"
+          "shard #{state.id}: fence quarantine FAILED (#{inspect(error)}); KEEPING the local copy " <>
+            "at #{state.path} — its un-flushed writes are the only copy, and the next open decides " <>
+            "it against the stored object"
         )
 
-        drop_local(state.path)
+        :telemetry.execute(
+          [:fathom, :shard, :fenced_quarantine_failed],
+          %{count: 1},
+          %{shard_id: state.id}
+        )
+
         error
     end
   end

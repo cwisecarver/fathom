@@ -973,6 +973,11 @@ defmodule Fathom.Telemetry do
         description:
           "Self-fences that quarantined un-flushed writes to a .fenced.<ts> file (#5) — acked-but-unflushed data preserved for recovery; sustained > 0 ⇒ ownership churn losing writes"
       ),
+      counter("fathom.shard.fenced_quarantine_failed.count",
+        event_name: [:fathom, :shard, :fenced_quarantine_failed],
+        description:
+          "Self-fence quarantines whose rename FAILED (ENOSPC/EIO/EACCES) (expert review 2026-12-01 #3): the local copy was KEPT in place instead of deleted, with its acked-but-unflushed writes, and the next open arbitrates it against the stored object. Any occurrence is page-worthy: the volume that refused a rename will refuse the next open's quarantine too"
+      ),
       last_value("fathom.shard.quarantines",
         event_name: [:fathom, :shard, :quarantines],
         measurement: :count,

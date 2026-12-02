@@ -3557,11 +3557,21 @@ defmodule Fathom.Shard.Storage.S3 do
       {:ours, fresh_etag} ->
         case put_lock(shard_id, renewed, if_match: fresh_etag) do
           {:ok, _} = ok -> ok
-          _ -> {:error, :superseded}
+          # The lock really moved again, or is gone: not a self-race any more.
+          {:error, :precondition_failed} -> {:error, :superseded}
+          {:error, {:held, _, _at}} -> {:error, :superseded}
+          # A store that failed to answer (5xx, timeout, a conflict, a failed re-read) says nothing
+          # about who holds the lock. Only a verdict may stop the coordinator (expert review
+          # 2026-12-01 #4): an error here is the caller's transient, as on the first PUT above.
+          {:error, _} = unknown -> unknown
         end
 
-      _ ->
+      # The lock names someone else (or is gone): superseded. A failed READ is unknown, not that.
+      :not_ours ->
         {:error, :superseded}
+
+      {:error, _} = unknown ->
+        unknown
     end
   end
 
@@ -4010,8 +4020,24 @@ defmodule Fathom.Shard.Storage.S3 do
       # Another node wrote between our read and our conditional write.
       {:ok, %{status: 412}} ->
         case get_lock(shard_id) do
-          {:ok, %{owner: owner}, _etag} -> {:error, {:held, owner, nil}}
-          _ -> {:error, :precondition_failed}
+          {:ok, %{owner: owner}, _etag} ->
+            {:error, {:held, owner, nil}}
+
+          # The lock is gone or undecodable: it is not the object we fenced on, which is what the 412
+          # already said.
+          :not_found ->
+            {:error, :precondition_failed}
+
+          {:error, :corrupt_lock} ->
+            {:error, :precondition_failed}
+
+          # A FAILED re-read is not "someone else holds it" (expert review 2026-12-01 #4). The 412
+          # proves the PUT was NOT applied, which `lock_put_outcome_known?/1` already reads off
+          # `{:transient_lookup, _}`; what the caller must not be told is a verdict. Folded into
+          # `:precondition_failed`, a brownout during a renew's recovery read ended in `:superseded`,
+          # `lease_lost` and `quarantine_fenced!` while the lock still named this node.
+          {:error, reason} ->
+            {:error, {:transient_lookup, {:lock_reread_failed, reason}}}
         end
 
       # A CONDITIONAL PUT AGAINST A KEY THAT IS GONE (expert review 2026-11-07 #11): AWS answers
