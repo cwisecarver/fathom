@@ -2936,7 +2936,10 @@ defmodule Fathom.Shard.Storage.S3 do
 
         with {:ok, reclaimed} <-
                Storage.with_takeover_claim(
-                 %{owner: owner, epoch: epoch, expires_at_ms: now + ttl_ms},
+                 Map.merge(
+                   %{owner: owner, epoch: epoch, expires_at_ms: now + ttl_ms},
+                   Map.take(existing, [:took_from])
+                 ),
                  shard_id,
                  Map.get(existing, :claim)
                ) do
@@ -3195,7 +3198,14 @@ defmodule Fathom.Shard.Storage.S3 do
     replacement =
       Map.merge(
         %{owner: other, epoch: epoch + 2, expires_at_ms: dead_lock.expires_at_ms},
-        Map.take(dead_lock, [:claim, :released_by, :touched_from, :touched_to, :dirty])
+        Map.take(dead_lock, [
+          :claim,
+          :released_by,
+          :touched_from,
+          :touched_to,
+          :dirty,
+          :took_from
+        ])
       )
 
     case restore_lock(shard_id, ours, replacement) do
@@ -3466,6 +3476,8 @@ defmodule Fathom.Shard.Storage.S3 do
 
     # Carries the claim this lease wrote (#3): a renew rewrites the whole lock body, and dropping it
     # would let a later successor fall back to the fresh-create bound and collide with our lineage.
+    # Carries `:took_from` the same way (audit 2026-12-01 #6): the owners this lock replaced are what
+    # the next stealer's recovery floor excludes, and a renew is exactly the rewrite that lost them.
     #
     # The expiry strictly ADVANCES past the one we last wrote, so the body always changes. The etag
     # is the body's MD5, and a lapse revalidation (`Fence.revalidate/2`) relies on this renew moving
@@ -3479,7 +3491,7 @@ defmodule Fathom.Shard.Storage.S3 do
           epoch: epoch,
           expires_at_ms: max(now + ttl_ms, Map.get(lease, :expires_at_ms, 0) + 1)
         },
-        Map.take(lease, [:claim])
+        Map.take(lease, [:claim, :took_from])
       )
 
     case lease do

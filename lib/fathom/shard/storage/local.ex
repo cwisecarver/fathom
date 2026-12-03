@@ -693,7 +693,10 @@ defmodule Fathom.Shard.Storage.Local do
       {:ok, %{owner: ^owner, epoch: epoch} = existing} ->
         with {:ok, reclaimed} <-
                Storage.with_takeover_claim(
-                 %{owner: owner, epoch: epoch, expires_at_ms: now + ttl_ms},
+                 Map.merge(
+                   %{owner: owner, epoch: epoch, expires_at_ms: now + ttl_ms},
+                   Map.take(existing, [:took_from])
+                 ),
                  shard_id,
                  Map.get(existing, :claim)
                ) do
@@ -722,7 +725,13 @@ defmodule Fathom.Shard.Storage.Local do
             # owner could have shipped under (expert review 2026-09-29 #3).
             with {:ok, stolen} <-
                    Storage.with_takeover_claim(
-                     %{owner: owner, epoch: epoch + 1, expires_at_ms: now + ttl_ms},
+                     %{
+                       owner: owner,
+                       epoch: epoch + 1,
+                       expires_at_ms: now + ttl_ms,
+                       # The owners this lock replaced, written into the body (audit 2026-12-01 #6).
+                       took_from: Storage.stolen_took_from(other, dead_lock)
+                     },
                      shard_id,
                      Map.get(dead_lock, :claim)
                    ),
@@ -970,7 +979,7 @@ defmodule Fathom.Shard.Storage.Local do
           shard_id,
           Map.merge(
             %{owner: owner, epoch: epoch, expires_at_ms: now + ttl_ms},
-            Map.take(current, [:claim])
+            Map.take(current, [:claim, :took_from])
           )
         )
 

@@ -82,6 +82,13 @@ defmodule Fathom.Shard.Storage do
           # The owner string this lease was stolen FROM (set with `took_over`; expert review
           # 2026-10-13 #14), so recovery does not count that node toward its responder floor.
           optional(:prev_owner) => String.t(),
+          # THE LAST FEW OWNERS THIS LOCK REPLACED, persisted in the lock body (expert audit
+          # 2026-12-01 #6): `prev_owner` lives only in the coordinator's memory and in the steal's own
+          # body, and any later rewrite (a legacy renew, a lapse revalidation, a same-owner reclaim)
+          # drops it, so after A -> B -> C a recovery under C excluded B alone and counted A's
+          # "I hold nothing" toward the responder floor. Bounded by `@took_from_max`. See
+          # `stolen_took_from/2` and `floor_owners/1`.
+          optional(:took_from) => [String.t()],
           # The LINEAGE this owner claimed, written into the lock body so a successor can go
           # strictly above it (expert review 2026-09-29 #3) — see `takeover_claim/2`. Present only
           # on a lock taken over from an EXISTING one (a steal, or a reclaim of our own stale lock)
@@ -1010,6 +1017,13 @@ defmodule Fathom.Shard.Storage do
         _ -> marker
       end
 
+    # The owners this holder replaced stay on the chain through its release (audit 2026-12-01 #6).
+    marker =
+      case Map.get(lease, :took_from) do
+        [_ | _] = owners -> Map.put(marker, :took_from, owners)
+        _ -> marker
+      end
+
     case lease do
       %{dirty_release: true} -> Map.put(marker, :dirty, true)
       _ -> marker
@@ -1039,6 +1053,51 @@ defmodule Fathom.Shard.Storage do
     case Map.get(lease, :prev_owner) do
       @released_owner -> Map.get(lease, :released_by)
       prev -> prev
+    end
+  end
+
+  # How many replaced owners a lock remembers. Two beyond the one stolen from covers an unclean
+  # intermediate takeover (A -> B dies -> C) with room for one more; each remembered owner is one
+  # fewer definite answer toward a recovery's responder floor, so this is an availability cost and
+  # stays small.
+  @took_from_max 2
+
+  @doc """
+  EVERY owner a recovery under `lease` must exclude from its responder floor: `floor_owner/1` plus the
+  owners the lock remembers it replaced (`:took_from`), de-duplicated. `[]` for a fresh create. Pure.
+
+  Expert audit 2026-12-01 #6. `floor_owner/1` names only the owner this lease was stolen from, so after
+  an unclean intermediate takeover (A holds; B steals and dies after the steal-touch; C steals) the
+  floor excluded B and counted A's empty answer, though A may hold a quorum-acked tail B never
+  recovered. Excluding more owners only ever shrinks the set of definite answers (an availability
+  cost, never a second writer).
+  """
+  @spec floor_owners(map()) :: [String.t()]
+  def floor_owners(lease) do
+    [floor_owner(lease) | Map.get(lease, :took_from, [])]
+    |> Enum.filter(&is_binary/1)
+    |> Enum.uniq()
+  end
+
+  @doc """
+  The `:took_from` list for a lock taken over from `source` (a decoded lock, or the dead owner's body)
+  whose owner string was `other`: `other` itself, or, when `source` is a released marker, the holder it
+  names; then what `source` already remembered. De-duplicated and bounded. `[]` with replication off.
+  """
+  @spec stolen_took_from(String.t(), map()) :: [String.t()]
+  def stolen_took_from(other, source) do
+    # `[]` with replication OFF: the list exists for the recovery floor, which only a replicating
+    # fleet runs, so the lock body stays byte-identical on a fleet that is not (the same rule as
+    # `with_claim/2`'s nil, pinned by `TakeoverLineageClaimTest`).
+    if Fathom.Shard.Replication.Fleet.replicating?() do
+      first = if other == @released_owner, do: Map.get(source, :released_by), else: other
+
+      [first | Map.get(source, :took_from, [])]
+      |> Enum.filter(&is_binary/1)
+      |> Enum.uniq()
+      |> Enum.take(@took_from_max)
+    else
+      []
     end
   end
 
@@ -1093,7 +1152,11 @@ defmodule Fathom.Shard.Storage do
   def pending_steal(lease, prev_owner, source) when is_binary(prev_owner) do
     lease
     |> Map.merge(Map.take(source, [:released_by, :touched_from, :touched_to]))
-    |> Map.merge(%{touch_pending: true, prev_owner: prev_owner})
+    |> Map.merge(%{
+      touch_pending: true,
+      prev_owner: prev_owner,
+      took_from: stolen_took_from(prev_owner, source)
+    })
   end
 
   @doc """
@@ -1469,6 +1532,20 @@ defmodule Fathom.Shard.Storage do
         _ -> base
       end
 
+    # The owners this lock replaced (audit 2026-12-01 #6); absent when empty, so every other body is
+    # byte-identical to before. Old nodes ignore the unknown key.
+    base =
+      case Map.get(lease, :took_from) do
+        [_ | _] = owners ->
+          case Enum.filter(owners, &is_binary/1) do
+            [] -> base
+            owners -> Map.put(base, "took_from", Enum.take(owners, @took_from_max))
+          end
+
+        _ ->
+          base
+      end
+
     # Touch provenance rides only on a released marker (expert review 2026-10-12 #10) or an
     # interrupted steal that took one over (#6); absent otherwise, so every other lock body is
     # byte-identical to before.
@@ -1513,6 +1590,18 @@ defmodule Fathom.Shard.Storage do
           case Map.get(m, "released_by") do
             by when is_binary(by) -> Map.put(lease, :released_by, by)
             _ -> lease
+          end
+
+        lease =
+          case Map.get(m, "took_from") do
+            [_ | _] = owners ->
+              case owners |> Enum.filter(&is_binary/1) |> Enum.take(@took_from_max) do
+                [] -> lease
+                owners -> Map.put(lease, :took_from, owners)
+              end
+
+            _ ->
+              lease
           end
 
         lease =
@@ -1686,6 +1775,7 @@ defmodule Fathom.Shard.Storage do
           :claim,
           :prev_owner,
           :released_by,
+          :took_from,
           :touch_pending,
           :dirty,
           :took_over

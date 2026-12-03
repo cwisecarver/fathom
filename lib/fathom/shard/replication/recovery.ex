@@ -561,6 +561,7 @@ defmodule Fathom.Shard.Replication.Recovery do
   defp log_takeover(shard_id, choice, local, answers, needed, opts) do
     case Keyword.get(opts, :previous_owner) do
       nil -> :ok
+      [] -> :ok
       prev -> Logger.info(decision_line(shard_id, prev, choice, local, answers, needed))
     end
   end
@@ -572,7 +573,7 @@ defmodule Fathom.Shard.Replication.Recovery do
   """
   @spec decision_line(
           String.t(),
-          String.t(),
+          String.t() | [String.t()],
           :none | :local | {:pull, endpoint(), position()},
           position() | nil,
           [{endpoint(), term()}],
@@ -585,7 +586,7 @@ defmodule Fathom.Shard.Replication.Recovery do
         {{key, _h, _p}, other} -> "#{key}=#{inspect(other)}"
       end)
 
-    "shard #{shard_id}: takeover from #{prev} recovery chose #{fmt_choice(choice)} " <>
+    "shard #{shard_id}: takeover from #{prev |> List.wrap() |> Enum.join(",")} recovery chose #{fmt_choice(choice)} " <>
       "(needed #{needed}; local=#{fmt_pos(local)}; peers: #{if peers == "", do: "none", else: peers})"
   end
 
@@ -746,7 +747,7 @@ defmodule Fathom.Shard.Replication.Recovery do
   Is the lease `owner` string THIS node, in this or an earlier incarnation? Pure. Compares the key
   before the `#` with `self_key` (`Fathom.Rebalancer.node_key/0`) exactly.
   """
-  @spec self_previous_owner?(String.t() | nil, String.t()) :: boolean()
+  @spec self_previous_owner?(String.t() | [String.t()] | nil, String.t()) :: boolean()
   def self_previous_owner?(owner, self_key), do: previous_owner?(owner, self_key)
 
   @doc """
@@ -755,9 +756,13 @@ defmodule Fathom.Shard.Replication.Recovery do
   (expert review 2026-10-15 #17; before it carried `node()` and this only matched where NODE_KEY
   happened to equal the node name or its host part).
   """
-  @spec previous_owner?(String.t() | nil, String.t()) :: boolean()
+  @spec previous_owner?(String.t() | [String.t()] | nil, String.t()) :: boolean()
   def previous_owner?(owner, key) when is_binary(owner) and is_binary(key),
     do: Fathom.Rebalancer.owner_node_key(owner) == key
+
+  # A LIST of owners (`Storage.floor_owners/1`, audit 2026-12-01 #6): any of them.
+  def previous_owner?(owners, key) when is_list(owners) and is_binary(key),
+    do: Enum.any?(owners, &previous_owner?(&1, key))
 
   def previous_owner?(_owner, _key), do: false
 

@@ -117,10 +117,12 @@ defmodule Fathom.Shard.PromoteOnOpen do
       answered inside the under-quorum window). Callers that would overwrite the object treat it
       like `:ahead`: retry later.
 
-  `prev_owner` is the lease owner string that was stolen, if any (its answer is excluded from the
-  responder floor, as on the open path).
+  `prev_owner` is the lease owner string that was stolen, if any, or the whole list of owners the
+  lock replaced (`Storage.floor_owners/1`); their answers are excluded from the responder floor, as
+  on the open path.
   """
-  @spec replica_ahead?(String.t(), String.t() | nil) :: :no | :ahead | {:unknown, term()}
+  @spec replica_ahead?(String.t(), String.t() | [String.t()] | nil) ::
+          :no | :ahead | {:unknown, term()}
   def replica_ahead?(shard_id, prev_owner) do
     if promote_on_open?() and follower_running?() and not nothing_to_promote?(shard_id) do
       probe_replica_ahead(shard_id, prev_owner)
@@ -189,7 +191,8 @@ defmodule Fathom.Shard.PromoteOnOpen do
       prefetch_hook(path)
       mark_recovering(path)
 
-      {:asked, Recovery.best_replica(shard_id, stamp, previous_owner: Storage.floor_owner(lease))}
+      {:asked,
+       Recovery.best_replica(shard_id, stamp, previous_owner: Storage.floor_owners(lease))}
     end
   end
 
@@ -362,7 +365,7 @@ defmodule Fathom.Shard.PromoteOnOpen do
 
     with {:head, {:ok, head}} <- {:head, decision_head(shard_id, prefetched)},
          {:stamp, {:ok, stamp}} <- {:stamp, decision_stamp(shard_id, path, lease, head)},
-         {:ok, replica} <- ask_answer(ask, shard_id, path, stamp, Storage.floor_owner(lease)),
+         {:ok, replica} <- ask_answer(ask, shard_id, path, stamp, Storage.floor_owners(lease)),
          true <- Promote.fresher?(replica, stamp),
          :ok <- recheck_object(shard_id, head, replica, stamp, started) do
       promote_replica(shard_id, path, lease, etag, replica, stamp, lineage)
