@@ -260,6 +260,11 @@ so the arm distinguishes the wiring. It does NOT reproduce the loss: with three 
 floor (`needed` 3) cannot be met by the two non-follower nodes alone, so a counted "I hold nothing" from A never
 decides the open in this topology. Reaching the loss needs a fleet with more non-followers than `needed - 1`.
 
+`CHAIN_REVIVE_A=1` brings A back (a restarted process, which answers a peer's recovery ask with "I hold nothing") before C's
+takeover. Window covered: B is killed right after its steal PUT lands, i.e. BEFORE its steal-touch (every run's
+steal body still has `touch_pending: true`), not between the touch and its promote publish; `prev_owner` is in that body
+either way, and C's floor uses `took_from`, not that marker.
+
 Results (2026-12-03, 5 nodes, `clock lags` 0 on every run): post-fix PASS twice (A=fathom3 C=fathom2, C pulled the
 tail from a follower; A=fathom2 C=fathom3, C opened `:local` because it is a follower), pre-fix FAIL on 1-3.
-
+A fourth run with `CHAIN_REVIVE_A=1` (A=fathom5, C=fathom2) also passed: C opened `:local` on the answers of itself, fathom3 and fathom4; A's own answer was not among the three consumed.

@@ -837,6 +837,10 @@ cmd_takeover_chain() {
        revive "$a"; return 1 ;;
   esac
   kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  # CHAIN_REVIVE_A=1: A comes back (a restarted process) and answers C's recovery ask with "I hold nothing".
+  # That nil is the one the floor must NOT count; with A dead (the default) it is `:silent` and cannot matter.
+  local a_revived=0
+  if [ "${CHAIN_REVIVE_A:-}" = 1 ]; then revive "$a"; a_revived=1; echo "  revived $a before $c's takeover"; fi
   curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_down" >/dev/null 2>&1
   curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_up" >/dev/null 2>&1
   echo "  B's steal body: $lockb"
@@ -889,7 +893,8 @@ cmd_takeover_chain() {
   fi
 
   echo "  clock lags in the last $((SECONDS - t0 + 200)) s: $(clock_lags $((SECONDS - t0 + 200)))"
-  [ "$revived" = 1 ] || { revive "$a"; revive "$b"; }
+  [ "$a_revived" = 1 ] || [ "$revived" = 1 ] || revive "$a"
+  [ "$revived" = 1 ] || revive "$b"
   if [ $ok = 1 ]; then echo "RESULT takeover-chain: PASS"; else echo "RESULT takeover-chain: FAIL"; return 1; fi
 }
 
