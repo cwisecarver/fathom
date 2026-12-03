@@ -739,6 +739,25 @@ defmodule Fathom.RuntimeConfigTest do
            ) == "s3cret-value"
   end
 
+  # Expert audit 2026-12-01 #1 (Fable review of the parked items): `:replay_statement_timeout_ms` and
+  # `:replay_limit_length` were app-env only, so the "raise it" remedy for a tenant whose old row exceeds
+  # the length limit was not deployable from a release.
+  test "REPLAY_STATEMENT_TIMEOUT_MS and REPLAY_LIMIT_LENGTH reach the replay handle's config" do
+    cfg =
+      fathom_config(%{
+        "REPLAY_STATEMENT_TIMEOUT_MS" => "900000",
+        "REPLAY_LIMIT_LENGTH" => "134217728"
+      })
+
+    assert Keyword.fetch!(cfg, :replay_statement_timeout_ms) == 900_000
+    assert Keyword.fetch!(cfg, :replay_limit_length) == 134_217_728
+
+    # Unset or non-positive falls back to the compiled default (the key is absent, not 0).
+    cfg = fathom_config(%{"REPLAY_STATEMENT_TIMEOUT_MS" => nil, "REPLAY_LIMIT_LENGTH" => "0"})
+    refute Keyword.has_key?(cfg, :replay_statement_timeout_ms)
+    refute Keyword.has_key?(cfg, :replay_limit_length)
+  end
+
   # Cleanliness audit 2026-11-13 #14: the integer knobs share one parse rule.
   describe "env_int_min! / env_nonneg_int" do
     test "a negative value for a non-negative knob refuses to boot instead of being ignored" do

@@ -630,6 +630,18 @@ if n = env_nonneg_int.("BACKGROUND_SCAN_PERMITS") do
   config :fathom, :background_scan_permits, n
 end
 
+# The migration replay handle's own limits (expert audit 2026-12-01 #1, `Copy.harden_replay/1`). Both
+# were app-env only, so the "raise it" remedy the code comment gave an operator whose pre-2026-10-10
+# row exceeds the length limit was not deployable (found by the Fable review of the parked items).
+# Unset or non-positive = the compiled default (30 min per statement; 64 MiB per value).
+if n = env_int.("REPLAY_STATEMENT_TIMEOUT_MS") do
+  config :fathom, :replay_statement_timeout_ms, n
+end
+
+if n = env_int.("REPLAY_LIMIT_LENGTH") do
+  config :fathom, :replay_limit_length, n
+end
+
 # The WAL's on-disk size bound in bytes (expert review 2026-10-10 #30; default 64 MiB, see
 # `Fathom.Shard.Connection.maybe_journal_size_limit/1`). -1 turns it off. The chaos rig sets 0 to
 # make every log reset truncate, which is the A2 stress case.
