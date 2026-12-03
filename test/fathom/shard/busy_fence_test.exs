@@ -80,6 +80,40 @@ defmodule Fathom.Shard.BusyFenceTest do
     assert {:ok, %{rows: [[1]]}} = q(ctx.holder, "SELECT a FROM t", nil)
   end
 
+  # The OTHER wait: a DML that finds writers already queued joins the busy GATE (`busy_gate/1`, up to
+  # a second) before its first step. A fence published while it waits there is only seen by the check
+  # after admission; the retry-loop check never runs for it, because the statement then steps once and
+  # commits. Writer 1 sits in the retry loop (queue size 1), writer 2 behind it in the gate (size 2).
+  test "a writer waiting in the busy gate is refused too", ctx do
+    queued_writer(ctx.path, ctx.shard)
+    test = self()
+
+    spawn(fn ->
+      {:ok, conn} = Connection.open(ctx.path, tenant?: true)
+      send(test, :gating)
+      send(test, {:wrote2, q(conn, "INSERT INTO t VALUES (?1)", ctx.shard, [2])})
+      Connection.close(conn)
+    end)
+
+    assert_receive :gating, 2_000
+
+    Fathom.Test.Await.until(
+      fn -> :ets.info(@queue, :size) == 2 end,
+      "the second writer never joined the gate"
+    )
+
+    WriteFence.fence(ctx.shard)
+    assert {:ok, _} = q(ctx.holder, "ROLLBACK", nil)
+
+    assert_receive {:wrote, {:error, :fenced}}, 6_000
+    assert_receive {:wrote2, result}, 6_000
+
+    assert result == {:error, :fenced},
+           "a write that waited in the busy gate committed past the fence: #{inspect(result)}"
+
+    assert {:ok, %{rows: []}} = q(ctx.holder, "SELECT a FROM t", nil)
+  end
+
   test "a writer queued past a published fence is refused, and its row never lands", ctx do
     queued_writer(ctx.path, ctx.shard)
 
