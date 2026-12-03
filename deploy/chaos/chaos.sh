@@ -805,6 +805,14 @@ cmd_takeover_chain() {
       "MC_CONFIG_DIR=/tmp/.mc MC_HOST_local=http://fathom:fathom-secret@localhost:9000 mc cat local/fathom-shards/$shard.lock" \
       2>/dev/null | tr -d '\r'
   }
+  # The DATA object's etag: B's steal-touch (a conditional self-copy) rotates it without moving bytes, so a
+  # change from this baseline is the observable for "B's touch has landed" (CHAIN_AFTER_TOUCH=1).
+  chain_etag() {
+    compose exec -T minio sh -c \
+      "MC_CONFIG_DIR=/tmp/.mc MC_HOST_local=http://fathom:fathom-secret@localhost:9000 mc stat --json local/fathom-shards/$shard.db" \
+      2>/dev/null | tr -d '\r' | jq -r '.etag // empty' 2>/dev/null
+  }
+  local etag0; etag0=$(chain_etag)
   local lock0; lock0=$(chain_lock)
   echo "  lock before: $lock0"
   local a_owner; a_owner=$(printf '%s' "$lock0" | jq -r '.owner')
@@ -829,8 +837,26 @@ cmd_takeover_chain() {
     case "$ownb" in "$b"#*) break ;; esac
     sleep 0.05
   done
+  # CHAIN_AFTER_TOUCH=1: do not kill yet. Wait for B's steal-touch to rotate the data object's etag, which is the
+  # Fathom-specified window (after the touch, before B's promote publish). The latency toxic keeps that window
+  # several S3 round trips wide.
+  local etag_touch=""
+  if [ "${CHAIN_AFTER_TOUCH:-}" = 1 ] && [ -n "${ownb:-}" ]; then
+    local d2=$((SECONDS + 60)) e
+    while (( SECONDS < d2 )); do
+      e=$(chain_etag)
+      if [ -n "$e" ] && [ "$e" != "$etag0" ]; then etag_touch=$e; break; fi
+      sleep 0.05
+    done
+    lockb=$(chain_lock)
+  fi
   case "${ownb:-}" in
-    "$b"#*) silent_kill "$b"; echo "  silent-killed $b right after its steal landed" ;;
+    "$b"#*) silent_kill "$b"
+       if [ "${CHAIN_AFTER_TOUCH:-}" = 1 ]; then
+         echo "  silent-killed $b AFTER its steal-touch (data etag ${etag0:0:8} -> ${etag_touch:0:8})"
+       else
+         echo "  silent-killed $b right after its steal landed"
+       fi ;;
     *) echo "FAIL: $b never took the lock (owner=${ownb:-?})"; kill "$pid" 2>/dev/null
        curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_down" >/dev/null 2>&1
        curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_up" >/dev/null 2>&1
@@ -844,6 +870,15 @@ cmd_takeover_chain() {
   curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_down" >/dev/null 2>&1
   curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_up" >/dev/null 2>&1
   echo "  B's steal body: $lockb"
+  if [ "${CHAIN_AFTER_TOUCH:-}" = 1 ]; then
+    sleep 1
+    local etag_after; etag_after=$(chain_etag)
+    if [ -n "$etag_touch" ] && [ "$etag_after" = "$etag_touch" ]; then
+      echo "  PASS 0: B died after its touch (etag rotated) and before any publish (etag unchanged 1 s later)"
+    else
+      echo "  FAIL 0: window not reached (baseline ${etag0:0:8}, at kill ${etag_touch:0:8}, 1 s later ${etag_after:0:8})"; ok=0
+    fi
+  fi
   if [ "$(printf '%s' "$lockb" | jq -c '.took_from')" = "[\"$a_owner\"]" ]; then
     echo "  PASS 1: B's steal body carries took_from == [A]"
   else

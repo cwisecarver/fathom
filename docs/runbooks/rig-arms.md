@@ -260,11 +260,18 @@ so the arm distinguishes the wiring. It does NOT reproduce the loss: with three 
 floor (`needed` 3) cannot be met by the two non-follower nodes alone, so a counted "I hold nothing" from A never
 decides the open in this topology. Reaching the loss needs a fleet with more non-followers than `needed - 1`.
 
+`CHAIN_AFTER_TOUCH=1` holds the kill until B's steal-touch has landed: it baselines the DATA object's etag (a steal-touch is a
+conditional self-copy that rotates the etag without moving bytes), polls `mc stat` until it changes, kills B, and asserts (PASS 0) that
+the etag is still the rotated one a second later, i.e. B died after its touch and before any publish. B's lock body still shows
+`touch_pending: true` afterwards because heartbeat mode never rewrites the body; the etag, not that marker, is the evidence.
+
 `CHAIN_REVIVE_A=1` brings A back (a restarted process, which answers a peer's recovery ask with "I hold nothing") before C's
-takeover. Window covered: B is killed right after its steal PUT lands, i.e. BEFORE its steal-touch (every run's
-steal body still has `touch_pending: true`), not between the touch and its promote publish; `prev_owner` is in that body
-either way, and C's floor uses `took_from`, not that marker.
+takeover. Default window: B is killed right after its steal PUT lands, i.e. BEFORE its steal-touch; with
+`CHAIN_AFTER_TOUCH=1` it is killed after the touch and before the publish (the window the finding names). `prev_owner` is in
+the body either way, and C's floor uses `took_from`, not that marker.
 
 Results (2026-12-03, 5 nodes, `clock lags` 0 on every run): post-fix PASS twice (A=fathom3 C=fathom2, C pulled the
 tail from a follower; A=fathom2 C=fathom3, C opened `:local` because it is a follower), pre-fix FAIL on 1-3.
 A fourth run with `CHAIN_REVIVE_A=1` (A=fathom5, C=fathom2) also passed: C opened `:local` on the answers of itself, fathom3 and fathom4; A's own answer was not among the three consumed.
+With `CHAIN_AFTER_TOUCH=1` (chain5: A=fathom2 B=fathom1 C=fathom3; PASS 0-4) and with both `CHAIN_AFTER_TOUCH=1 CHAIN_REVIVE_A=1` (chain6: A=fathom1 B=fathom2 C=fathom3; PASS 0-4): in chain6 the revived A's answer is in C's decision line (`fathom1=nil`) and C opened `:local` on `needed 3` with
+itself, fathom4 and fathom5, so A's nil was received and excluded (counting it would have made 4). The loss itself is still not reproducible on this ring.
