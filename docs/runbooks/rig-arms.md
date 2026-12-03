@@ -237,3 +237,29 @@ the paired rounds), the close checkpoint is not the cost and the finding drops. 
 second-disk layout does not lower the grace-250 p99 relative to the same-disk layout, the idle-gap cost
 is not fsync-behind-replica-writes. This arm does not touch memory: a longer grace holds about 156 KB plus
 cache per idle handle, which is the trade a prod default change would also have to weigh.
+
+## 4. Takeover chain (expert audit 2026-12-01 #6): `takeover-chain`
+
+**Question.** After A -> B (SIGKILLed right after its steal) -> C, does the lock on real MinIO carry
+`took_from` through B's steal and C's takeover, and does C's recovery exclude BOTH previous owners?
+
+```bash
+cd deploy/chaos
+./chaos.sh build                               # and check the image date against `git log -1 --format=%cI`
+REPLICATION_ENABLED=true ./chaos.sh up         # replication ON: took_from is written only with it on
+REPLICATION_ENABLED=true ./chaos.sh takeover-chain [shard]     # CHAIN_ROWS=20, CHAIN_LATENCY_MS=700
+```
+
+20 rows are acked through the LB and left unflushed (the rig's 300 s flush interval), A is silent-killed, a
+latency toxic widens B's open on B's S3 path only, and the arm polls the lock object through `mc` until it names B,
+then kills B. Four assertions: B's steal body has `took_from == [A]`, the final lock has `[B, A]`, C's
+"takeover from" decision line names both, and all 20 rows are on C.
+
+**What it can and cannot falsify.** Run on the pre-fix image (commit `503d2634`), assertions 1-3 fail and 4 passes,
+so the arm distinguishes the wiring. It does NOT reproduce the loss: with three followers on a five-node ring the
+floor (`needed` 3) cannot be met by the two non-follower nodes alone, so a counted "I hold nothing" from A never
+decides the open in this topology. Reaching the loss needs a fleet with more non-followers than `needed - 1`.
+
+Results (2026-12-03, 5 nodes, `clock lags` 0 on every run): post-fix PASS twice (A=fathom3 C=fathom2, C pulled the
+tail from a follower; A=fathom2 C=fathom3, C opened `:local` because it is a follower), pre-fix FAIL on 1-3.
+

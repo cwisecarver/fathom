@@ -105,6 +105,8 @@
 #                                 sends it (rtt|tpcb|oneshot-fleet arms: tpc-fleet, tpc-tail, pool-*, tpc-sparse)
 #   TPC_RESTART_NODE=fathom3 [TPC_RESTART_AT_S=60] ./chaos.sh tpc-tail ...  `compose restart` that node
 #                                 mid-run (tpcb / oneshot-fleet driver runs only); with TPC_AUTH the cold-auth phase
+#   REPLICATION_ENABLED=true ./chaos.sh takeover-chain [shard]  A -> B (killed right after its steal) -> C on real
+#                                 MinIO: the lock's took_from chain, the recovery floor's exclusions, no acked-row loss
 #   ./chaos.sh rollout [tenants limit timeout_s]  fleet SCHEMA-MIGRATION throughput: seed N tenants
 #                                 at v1, release v2, run the sweep, measure shards/s + the rate/ETA
 #                                 status/0 reports + the per-node split from shard_migrated telemetry
@@ -761,6 +763,134 @@ cmd_failover() {
   esac
   grep_promote "$newowner"
   revive "$owner"
+}
+
+# takeover-chain <shard>: expert audit 2026-12-01 #6 on real MinIO. The A -> B -> C takeover chain the
+# recovery floor must see through: A owns the shard with quorum-acked, UNFLUSHED rows and is silent-killed; B
+# steals A's lock (we watch the lock object itself, so we kill B the moment its steal PUT lands, i.e. an unclean
+# intermediate takeover: B never releases, never flushes); C then steals B's lock.
+#
+# What it asserts (each line prints PASS/FAIL, the verdict is the AND):
+#   1. B's steal body on MinIO carries `took_from` == [A's owner] (the field survives the real S3 PUT/GET).
+#   2. After C's takeover, the lock names C and carries took_from == [B, A] (the chain, bounded).
+#   3. C's recovery decision line names BOTH previous owners ("takeover from B,A recovery chose ...").
+#   4. every acked row is present on C once it serves (nothing was acked and lost through the chain).
+# What it does NOT prove: that the floor would have counted A before the fix, which is a race between three
+# nodes' answers; compare a run on the pre-fix image if that matters. Needs REPLICATION_ENABLED=true on `up`
+# AND on this command (the revive compose-ups read it). The flush interval stays at the rig's 300 s, so the
+# rows are unflushed by construction.
+cmd_takeover_chain() {
+  local shard=${1:-chain1} rows=${CHAIN_ROWS:-20} lat=${CHAIN_LATENCY_MS:-700}
+  if [ "${REPLICATION_ENABLED:-}" != "true" ]; then
+    echo "FAIL: REPLICATION_ENABLED is not set on THIS command (and on \`up\`)."; return 1
+  fi
+  if [ "$(rpc fathom1 'IO.puts(Fathom.Shard.Replication.Fleet.replicating?())')" != "true" ]; then
+    echo "FAIL: shipping is off on fathom1 (REPLICATION_ENABLED=true ./chaos.sh up)"; return 1
+  fi
+
+  local i a b c n pid="" ok=1
+  seed "$shard"
+  for i in $(seq 1 "$rows"); do
+    sql "$shard" "INSERT INTO kv (tenant, seq) VALUES ('$shard', $i)" >/dev/null ||
+      { echo "FAIL: write $i was not acked"; return 1; }
+  done
+  a=$(cmd_owner "$shard") || { echo "FAIL: no owner found"; return 1; }
+  b=$(other_node "$a")
+  c=""; for n in "${NODES[@]}"; do [ "$n" != "$a" ] && [ "$n" != "$b" ] && { c=$n; break; }; done
+  echo "shard=$shard A=$a B=$b C=$c rows=$rows (acked, unflushed); $lat ms each way on $b's S3 path"
+
+  # The lock object is the observable. mc ships in the minio image; MC_HOST_<alias> avoids `alias set`.
+  chain_lock() {
+    compose exec -T minio sh -c \
+      "MC_CONFIG_DIR=/tmp/.mc MC_HOST_local=http://fathom:fathom-secret@localhost:9000 mc cat local/fathom-shards/$shard.lock" \
+      2>/dev/null | tr -d '\r'
+  }
+  local lock0; lock0=$(chain_lock)
+  echo "  lock before: $lock0"
+  local a_owner; a_owner=$(printf '%s' "$lock0" | jq -r '.owner')
+  case "$a_owner" in "$a"#*) ;; *) echo "FAIL: lock owner '$a_owner' is not $a"; return 1 ;; esac
+
+  silent_kill "$a"
+  echo "  silent-killed $a"
+
+  # Widen the window between B's steal PUT and B's open finishing, on B's path only.
+  curl -sS -X POST "$TOXI/proxies/s3-$b/toxics" -d \
+    "{\"name\":\"lat_down\",\"type\":\"latency\",\"stream\":\"downstream\",\"attributes\":{\"latency\":$lat}}" >/dev/null
+  curl -sS -X POST "$TOXI/proxies/s3-$b/toxics" -d \
+    "{\"name\":\"lat_up\",\"type\":\"latency\",\"stream\":\"upstream\",\"attributes\":{\"latency\":$lat}}" >/dev/null
+
+  # Poke B directly until it takes the lock: the first look starts its TTL+margin watch, the steal follows.
+  ( while :; do sql_direct "$b" "$shard" "SELECT count(*) FROM kv" >/dev/null 2>&1; sleep 1; done ) &
+  pid=$!
+  local deadline=$((SECONDS + (TTL_MS + STEAL_MARGIN_MS) / 1000 + 90)) lockb="" ownb
+  while (( SECONDS < deadline )); do
+    lockb=$(chain_lock)
+    ownb=$(printf '%s' "$lockb" | jq -r '.owner' 2>/dev/null)
+    case "$ownb" in "$b"#*) break ;; esac
+    sleep 0.05
+  done
+  case "${ownb:-}" in
+    "$b"#*) silent_kill "$b"; echo "  silent-killed $b right after its steal landed" ;;
+    *) echo "FAIL: $b never took the lock (owner=${ownb:-?})"; kill "$pid" 2>/dev/null
+       curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_down" >/dev/null 2>&1
+       curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_up" >/dev/null 2>&1
+       revive "$a"; return 1 ;;
+  esac
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_down" >/dev/null 2>&1
+  curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/lat_up" >/dev/null 2>&1
+  echo "  B's steal body: $lockb"
+  if [ "$(printf '%s' "$lockb" | jq -c '.took_from')" = "[\"$a_owner\"]" ]; then
+    echo "  PASS 1: B's steal body carries took_from == [A]"
+  else
+    echo "  FAIL 1: B's steal body took_from = $(printf '%s' "$lockb" | jq -c '.took_from')"; ok=0
+  fi
+
+  # C takes B's dead lock. Under quorum with A and B both dead the open may wait; give it the window, and
+  # revive A (a node that merely restarted answers peers again) if it has not opened by then.
+  echo "  waiting for $c to take over (TTL + margin, then recovery)..."
+  local t0=$SECONDS served="" out revived=0
+  while (( SECONDS - t0 < 240 )); do
+    out=$(sql_direct "$c" "$shard" "SELECT count(*) FROM kv" 2>/dev/null | val)
+    if is_num "$out"; then served=$out; break; fi
+    if (( revived == 0 && SECONDS - t0 > 90 )); then
+      echo "  $c still not serving after 90 s; reviving $a and $b as answering peers"
+      revive "$a"; revive "$b"; revived=1
+    fi
+    sleep 2
+  done
+  [ -n "$served" ] || { echo "  FAIL: $c never served"; revive "$a"; revive "$b"; return 1; }
+  echo "  $c serves after $((SECONDS - t0)) s (revived peers: $revived), rows=$served"
+
+  local lockc; lockc=$(chain_lock)
+  echo "  lock after: $lockc"
+  local owc tf; owc=$(printf '%s' "$lockc" | jq -r '.owner'); tf=$(printf '%s' "$lockc" | jq -c '.took_from')
+  case "$owc" in "$c"#*) ;; *) echo "  FAIL 2: lock owner is $owc, not $c"; ok=0 ;; esac
+  # The body C wrote is its own steal body (heartbeat mode never renews it) or a later renew; either carries the chain.
+  b_owner=$(printf '%s' "$lockb" | jq -r '.owner')
+  if [ "$tf" = "[\"$b_owner\",\"$a_owner\"]" ]; then
+    echo "  PASS 2: lock names $c with took_from == [B, A]"
+  else
+    echo "  FAIL 2: took_from = $tf (want [$b_owner, $a_owner])"; ok=0
+  fi
+
+  local line; line=$(compose logs "$c" 2>/dev/null | grep "takeover from" | tail -1)
+  echo "  C decision line: ${line:-<none>}"
+  case "$line" in
+    *"$a_owner"*"$b_owner"*|*"$b_owner"*"$a_owner"*) echo "  PASS 3: the recovery decision excluded both previous owners" ;;
+    *) echo "  FAIL 3: the decision line does not name both A and B"; ok=0 ;;
+  esac
+
+  local present; present=$(sql_direct "$c" "$shard" "SELECT count(DISTINCT seq) FROM kv" | val)
+  if [ "$present" = "$rows" ]; then
+    echo "  PASS 4: all $rows acked rows present on $c"
+  else
+    echo "  FAIL 4: $present of $rows acked rows present on $c (recoverable elsewhere: $(recoverable_seqs "$shard" | sort -un | wc -l | tr -d ' '))"; ok=0
+  fi
+
+  echo "  clock lags in the last $((SECONDS - t0 + 200)) s: $(clock_lags $((SECONDS - t0 + 200)))"
+  [ "$revived" = 1 ] || { revive "$a"; revive "$b"; }
+  if [ $ok = 1 ]; then echo "RESULT takeover-chain: PASS"; else echo "RESULT takeover-chain: FAIL"; return 1; fi
 }
 
 grep_promote() { # did the survivor promote a replica on open?
@@ -4359,6 +4489,7 @@ case "${1:-}" in
   tpc-churn)   shift; cmd_tpc_churn "$@" ;;
   msacc-poll)  shift; cmd_msacc_poll "$@" ;;
   failover)    shift; cmd_failover "$@" ;;
+  takeover-chain) shift; cmd_takeover_chain "$@" ;;
   pause-fence) shift; cmd_pause_fence "$@" ;;
   partition-fence) shift; cmd_partition_fence "$@" ;;
   partition)   shift; cmd_partition "$@" ;;
