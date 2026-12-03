@@ -514,6 +514,7 @@ defmodule Fathom.ShardExecutor do
            control?: control?,
            deadline: true,
            tag_blobs: true,
+           fence_shard: shard_id,
            conn_state?: repl_on? and (dml? or commit_boundary?(head))
          ) do
       {:ok, result} ->
@@ -632,6 +633,16 @@ defmodule Fathom.ShardExecutor do
 
       # Per-query resource bounds (expert review 2026-07-14 #26) — distinct, non-SQLITE codes so a
       # client can tell "my query was too expensive" from an ordinary SQL error.
+      # A write that queued behind the lock and found the shard fenced meanwhile (audit 2026-12-01 #29):
+      # the same refusal the pre-statement check gives, so the client retries on the successor.
+      {:error, :fenced} ->
+        {:error,
+         %Error{
+           message: "shard \"#{shard_id}\" lease is stale on this node (terminating); retry",
+           code: "FILO_STALE_LEASE",
+           status: 503
+         }}
+
       {:error, :query_timeout} ->
         query_error(:timeout)
 

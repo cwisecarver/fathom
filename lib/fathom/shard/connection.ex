@@ -185,6 +185,8 @@ defmodule Fathom.Shard.Connection do
   # the finalizer (which closes the sqlite handle: fd, ~166 KB, WAL reader slot) could never run for
   # an orphaned handle (expert review 2026-10-17 #2). Not `phash2` — collisions would drop rows. Without the table (the app not started, e.g. a bare script) tracking is a no-op.
   @live_table __MODULE__.Live
+  # The shard whose write fence a queued DML statement re-checks (see `query/4`).
+  @fence_key {__MODULE__, :fence_shard}
 
   @doc false
   @spec create_live_table() :: :ok
@@ -1182,20 +1184,35 @@ defmodule Fathom.Shard.Connection do
     # Busy-queue admission (expert review 2026-10-20-2027 #13, see `busy_gate/1`): while this
     # shard has queued lock waiters, a DML statement outside any transaction joins the queue
     # instead of barging past it.
+    #
+    # THE WRITE FENCE IS RE-CHECKED WHERE A STATEMENT WAITS (expert audit 2026-12-01 #29, decided by
+    # the Fable review of the parked items). `ShardExecutor` reads `WriteFence` once, before the
+    # statement; an autocommit DML that passed it and then queued here (the gate below, a yielded
+    # BUSY, a BUSY at prepare) used to commit whenever the lock freed, including after a terminate had
+    # published the fence and taken its snapshot: an ACKed write the released object never contains.
+    # The caller names its shard (`:fence_shard`); the waits consult it before each re-run. Only a
+    # write that can wait pays (a process-dictionary slot per DML statement, no ETS read).
+    fence_shard = if dml? and not read?, do: Keyword.get(opts, :fence_shard)
+    if fence_shard, do: Process.put(@fence_key, fence_shard)
+
     if dml? and not read? and busy_waiters?(), do: busy_gate(conn)
 
     result =
-      case Keyword.get(opts, :deadline, false) && timeout_ms() do
-        falsy when falsy in [nil, false] ->
-          do_query(conn, sql, args, dml?, read?, control?, state?, nil, tag?)
+      if fence_shard && Fathom.Shard.WriteFence.fenced?(fence_shard) && gated?() do
+        {:error, :fenced}
+      else
+        case Keyword.get(opts, :deadline, false) && timeout_ms() do
+          falsy when falsy in [nil, false] ->
+            do_query(conn, sql, args, dml?, read?, control?, state?, nil, tag?)
 
-        ms when is_integer(ms) and ms > 0 ->
-          with_deadline(conn, ms, fn deadline_at ->
-            do_query(conn, sql, args, dml?, read?, control?, state?, deadline_at, tag?)
-          end)
+          ms when is_integer(ms) and ms > 0 ->
+            with_deadline(conn, ms, fn deadline_at ->
+              do_query(conn, sql, args, dml?, read?, control?, state?, deadline_at, tag?)
+            end)
 
-        _ ->
-          do_query(conn, sql, args, dml?, read?, control?, state?, nil, tag?)
+          _ ->
+            do_query(conn, sql, args, dml?, read?, control?, state?, nil, tag?)
+        end
       end
 
     # Busy-queue handoff (expert review 2026-10-20-2027 #13, see `busy_wait/6`). A read-verb
@@ -1213,6 +1230,7 @@ defmodule Fathom.Shard.Connection do
   after
     # Idempotent; here so a raise cannot strand the gate ticket at the head of the queue.
     busy_ungate()
+    Process.delete(@fence_key)
   end
 
   defp do_query(conn, sql, args, dml?, read?, control?, state?, deadline_at, tag?) do
@@ -1456,6 +1474,7 @@ defmodule Fathom.Shard.Connection do
            ) do
         {:ok, _rows, _count} = done -> done
         {:error, _} = err -> err
+        :fenced -> {:error, :fenced}
       end
     else
       _ -> {:error, :busy}
@@ -1484,6 +1503,7 @@ defmodule Fathom.Shard.Connection do
                ) do
             {:ok, stmt} when is_reference(stmt) -> {:ok, stmt}
             {:error, _} = err -> err
+            :fenced -> {:error, :fenced}
           end
         else
           _ -> locked
@@ -1558,13 +1578,26 @@ defmodule Fathom.Shard.Connection do
           do: oversleep_us,
           else: oversleep_us + max(0, System.monotonic_time(:microsecond) - t0 - wait_ms * 1000)
 
-      result = attempt.()
+      # The fence is published by a terminate that does not wait for this statement; a write that has
+      # been queued past it must not take the lock the moment it frees (audit 2026-12-01 #29).
+      result = if fence_published?(), do: :fenced, else: attempt.()
 
       if busy?.(result),
         do: busy_loop(ticket, give_up_at, attempt, busy?, gave_up, n + 1, oversleep_us),
         else: {result, n + 1, oversleep_us}
     end
   end
+
+  defp fence_published? do
+    case Process.get(@fence_key) do
+      nil -> false
+      shard_id -> Fathom.Shard.WriteFence.fenced?(shard_id)
+    end
+  end
+
+  # After a gate wait only: the statement queued behind others (`busy_gate/1`) and the fence may have
+  # been published meanwhile. Unqueued statements were just checked by the caller, so they skip it.
+  defp gated?, do: Process.get(@busy_gate_key) != nil
 
   # No ticket (no queue table, or not a tenant handle): a plain sleep.
   defp busy_await(nil, wait_ms) do
