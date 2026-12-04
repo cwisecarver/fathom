@@ -268,7 +268,7 @@ defmodule Fathom.ShardLifecycleDeferralTest do
   test "two refused preflights give one error log and two telemetry events (#30)", %{shard: shard} do
     h = dirty_shard(shard)
     pid = pid_of(h)
-    Measurements.put_data_free_bytes(0)
+    Measurements.pin_data_free_bytes(0)
 
     log =
       capture_log([level: :error], fn ->
@@ -288,9 +288,27 @@ defmodule Fathom.ShardLifecycleDeferralTest do
            "the refusal was logged on every preflight, not once per transition " <>
              "(expert review 2026-10-13 #30):\n#{log}"
 
-    Measurements.put_data_free_bytes(10 * 1024 * 1024 * 1024)
+    Measurements.pin_data_free_bytes(10 * 1024 * 1024 * 1024)
     ShardFlush.flush!(pid)
     :ok = ShardExecutor.close(h)
+  end
+
+  # CI flake (OTP 28, 2026-11-19 and 2026-12-04). The telemetry poller publishes the REAL free space on a
+  # 10 s timer in the suite too, through the same slot these tests fake. A poll landing between the fake
+  # and the flush made the flush succeed, so no `:no_space` event came. Deterministic here: run a real
+  # poll while the value is pinned and assert the fake survived it.
+  test "a poll does not overwrite a pinned free-space reading", %{shard: _shard} do
+    Measurements.pin_data_free_bytes(0)
+    assert {:ok, 0} = Measurements.data_free_bytes()
+
+    Measurements.disk()
+    assert {:ok, 0} = Measurements.data_free_bytes(), "a poll replaced the pinned reading"
+
+    Measurements.clear_data_free_bytes()
+    Measurements.disk()
+
+    assert match?({:ok, free} when free > 0, Measurements.data_free_bytes()),
+           "clearing the pin must hand the gauge back to the poller"
   end
 
   # Expert review 2026-10-13 #30. A compressing backend writes a second, encoded temp next to the
@@ -298,7 +316,7 @@ defmodule Fathom.ShardLifecycleDeferralTest do
   test "the preflight counts the encoder temp when the backend compresses (#30)", %{shard: shard} do
     h = dirty_shard(shard)
     pid = pid_of(h)
-    Measurements.put_data_free_bytes(0)
+    Measurements.pin_data_free_bytes(0)
 
     Application.put_env(:fathom, :shard_object_encoding, :none)
     ShardFlush.flush!(pid)

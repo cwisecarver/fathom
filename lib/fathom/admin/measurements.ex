@@ -471,7 +471,7 @@ defmodule Fathom.Admin.Measurements do
   defp emit_disk(dirs, readings) do
     for {{label, path}, reading} <- Enum.zip(dirs, readings),
         {:ok, %{total_bytes: total, free_bytes: free} = r} <- [reading || per_dir_reading(path)] do
-      if label == "data", do: put_data_free_bytes(free)
+      if label == "data", do: publish_data_free_bytes(free)
 
       # The seed admission check on this node's follower reads this same reading (r8 #10 seed
       # half), so a poll also refreshes its cache.
@@ -818,20 +818,43 @@ defmodule Fathom.Admin.Measurements do
   """
   @spec put_data_free_bytes(non_neg_integer()) :: :ok
   def put_data_free_bytes(free) when is_integer(free) and free >= 0 do
-    ref =
-      case :persistent_term.get(@free_key, nil) do
-        nil ->
-          ref = :atomics.new(3, signed: true)
-          :persistent_term.put(@free_key, ref)
-          ref
-
-        ref ->
-          ref
-      end
-
+    ref = free_ref()
     :atomics.put(ref, 1, free)
     :atomics.put(ref, 2, System.monotonic_time(:millisecond))
     :atomics.put(ref, 3, 1)
+    :ok
+  end
+
+  # Slots: 1 free bytes, 2 reading time (ms), 3 "a reading exists", 4 "pinned by a test".
+  defp free_ref do
+    case :persistent_term.get(@free_key, nil) do
+      nil ->
+        ref = :atomics.new(4, signed: true)
+        :persistent_term.put(@free_key, ref)
+        ref
+
+      ref ->
+        ref
+    end
+  end
+
+  # The poller's publish. A test that faked the free space (`pin_data_free_bytes/1`) must not have it
+  # overwritten by the real reading of a poll that started earlier: the telemetry poller runs on a
+  # 10 s timer in the suite too, and the CI flake in `shard_lifecycle_deferral_test.exs` (the zstd
+  # preflight, OTP 28, 2026-11-19 and 2026-12-04) was a poll landing between the fake and the flush,
+  # which then SUCCEEDED, so no `:no_space` event came.
+  defp publish_data_free_bytes(free) do
+    ref = free_ref()
+    if :atomics.get(ref, 4) == 0, do: put_data_free_bytes(free), else: :ok
+  end
+
+  @doc false
+  # Test seam: `put_data_free_bytes/1`, and the poller's own reading is ignored until
+  # `clear_data_free_bytes/0`. Callers MUST clear in `on_exit`, or the gauge stays frozen.
+  @spec pin_data_free_bytes(non_neg_integer()) :: :ok
+  def pin_data_free_bytes(free) when is_integer(free) and free >= 0 do
+    put_data_free_bytes(free)
+    :atomics.put(free_ref(), 4, 1)
     :ok
   end
 
@@ -840,8 +863,12 @@ defmodule Fathom.Admin.Measurements do
   @spec clear_data_free_bytes() :: :ok
   def clear_data_free_bytes do
     case :persistent_term.get(@free_key, nil) do
-      nil -> :ok
-      ref -> :atomics.put(ref, 3, 0)
+      nil ->
+        :ok
+
+      ref ->
+        :atomics.put(ref, 4, 0)
+        :atomics.put(ref, 3, 0)
     end
   end
 
