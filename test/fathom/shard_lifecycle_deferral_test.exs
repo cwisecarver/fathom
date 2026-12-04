@@ -318,20 +318,39 @@ defmodule Fathom.ShardLifecycleDeferralTest do
     pid = pid_of(h)
     Measurements.pin_data_free_bytes(0)
 
+    # The handler is `:telemetry_test.attach_event_handlers`, so it hears EVERY `:no_space` in the VM
+    # (a leftover coordinator of an earlier test, any other file's shard). Both matches below name this
+    # shard. This foreign event is the proof: an unpinned match would take its `need: 1` for ours.
+    :telemetry.execute(
+      [:fathom, :shard, :flush, :no_space],
+      %{free: 0, need: 1},
+      %{shard_id: "foreign_#{shard}"}
+    )
+
     Application.put_env(:fathom, :shard_object_encoding, :none)
     ShardFlush.flush!(pid)
-    assert_receive {[:fathom, :shard, :flush, :no_space], _, %{need: need_none}, _}, 2_000
+
+    assert_receive {[:fathom, :shard, :flush, :no_space], _, %{need: need_none},
+                    %{shard_id: ^shard}},
+                   2_000
+
+    assert need_none > 1, "took another shard's :no_space event for this one"
+
+    # A refusal counts; a tick that was deferred or skipped (or a flush that succeeded) does not, so
+    # this fails here and not one step later at the zstd event.
+    assert :sys.get_state(pid).flush_failures == 1
 
     Application.put_env(:fathom, :shard_object_encoding, :zstd)
     ShardFlush.flush!(pid)
 
-    # CI 2026-11-19 (OTP 28) saw this second event never arrive (`flush!` returned at once, so the
-    # tick was deferred or skipped rather than refused); not reproduced locally in 18 runs under CPU
-    # load. The first event is consumed above, so the coordinator's state at the miss is what says
-    # which branch of `handle_info(:durability_flush, ...)` took the tick.
+    # CI 2026-11-19 and 2026-12-04 (OTP 28) saw this second event never arrive. 2026-12-04's log has
+    # the first flush REFUSED for this shard and then nothing, with `flush_failures: 0` at the miss:
+    # a later flush SUCCEEDED (a success resets the count), because the telemetry poller had published
+    # the real free space over the faked one (`Measurements.pin_data_free_bytes/1`, above, now holds
+    # it). The coordinator's state at a miss is still what says which branch took the tick.
     need_zstd =
       receive do
-        {[:fathom, :shard, :flush, :no_space], _, %{need: need}, _} -> need
+        {[:fathom, :shard, :flush, :no_space], _, %{need: need}, %{shard_id: ^shard}} -> need
       after
         2_000 ->
           st = :sys.get_state(pid)
