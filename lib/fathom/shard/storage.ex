@@ -1017,10 +1017,16 @@ defmodule Fathom.Shard.Storage do
         _ -> marker
       end
 
-    # The owners this holder replaced stay on the chain through its release (audit 2026-12-01 #6).
+    # The owners this holder replaced stay on the chain through a CLEAN release only (audit 2026-12-01
+    # #6; narrowed by the 2026-12-04 review #3). A clean holder wrote nothing and passes the chain on, so
+    # an unclean A -> B (dies) -> C (refuses under quorum, releases clean) -> D still excludes A. A holder
+    # that SERVED (an ordinary or dirty release) finished its own recovery over those owners already, so
+    # carrying them further only costs the next opener answers: with the chain never cleared, a replicating
+    # fleet's floor lost its spare answer on any shard taken over twice without a successful drop between
+    # (a successful drop deletes the lock, which resets the chain; crash storms and S3 brownouts do not).
     marker =
-      case Map.get(lease, :took_from) do
-        [_ | _] = owners -> Map.put(marker, :took_from, owners)
+      case lease do
+        %{clean_release: true, took_from: [_ | _] = owners} -> Map.put(marker, :took_from, owners)
         _ -> marker
       end
 

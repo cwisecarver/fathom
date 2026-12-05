@@ -147,17 +147,42 @@ defmodule Fathom.Shard.Storage.TookFromChainTest do
       assert Storage.floor_owners(c) == [@b, @a]
     end
 
-    test "a release keeps the chain: a marker's next stealer still excludes the earlier owners",
+    # CHANGED by the 2026-12-04 review #3 (it used to pin that EVERY release keeps the chain, which is the
+    # defect: a holder that served finished its own recovery over the owners it replaced, so carrying them
+    # on cost every later opener answers, and with two excluded the rig's floor of 3 had no spare). A
+    # clean holder that wrote nothing still passes the chain on, which is what protects
+    # A -> B (dies) -> C (refuses under quorum, releases clean) -> D.
+    test "a CLEAN release keeps the chain; an ordinary or dirty release does not",
          %{shard: shard} do
       assert {:ok, b} = Local.acquire_lease(shard, @b, 30_000)
 
-      # B wrote (or may have), so its marker names itself and keeps what it replaced.
-      assert :ok = Local.release_lease_keeping_claim(shard, b, b[:claim])
+      assert :ok =
+               Local.release_lease_keeping_claim(shard, Storage.with_clean_touch(b), b[:claim])
 
       assert {:ok, c} = Local.acquire_lease(shard, @c, 30_000)
       assert c.prev_owner == Storage.released_owner()
+      assert Storage.floor_owner(c) == @a, "a clean marker names the holder it took from"
+      assert Storage.floor_owners(c) == [@a], "the chain must survive a clean visitor"
+    end
+
+    test "an ordinary release (B served) does not extend the chain", %{shard: shard} do
+      assert {:ok, b} = Local.acquire_lease(shard, @b, 30_000)
+      assert :ok = Local.release_lease_keeping_claim(shard, b, b[:claim])
+
+      assert {:ok, c} = Local.acquire_lease(shard, @c, 30_000)
       assert Storage.floor_owner(c) == @b
-      assert Storage.floor_owners(c) == [@b, @a]
+
+      assert Storage.floor_owners(c) == [@b],
+             "B's served open already covered A; the chain stopped"
+    end
+
+    test "a dirty release does not extend the chain either", %{shard: shard} do
+      assert {:ok, b} = Local.acquire_lease(shard, @b, 30_000)
+      dirty = Storage.with_dirty_release(b)
+      assert :ok = Local.release_lease_keeping_claim(shard, dirty, b[:claim])
+
+      assert {:ok, c} = Local.acquire_lease(shard, @c, 30_000)
+      assert Storage.floor_owners(c) == [@b]
     end
 
     test "a same-owner reclaim keeps the chain in the body", %{shard: shard} do
@@ -238,17 +263,31 @@ defmodule Fathom.Shard.Storage.TookFromChainTest do
       assert Storage.floor_owners(c) == [@b, @a]
     end
 
-    test "a release keeps the chain through the marker", %{store: store} do
+    test "a CLEAN release keeps the chain through the marker; an ordinary one does not", %{
+      store: store
+    } do
+      assert {:ok, b} = S3.acquire_lease(@shard, @b, 30_000)
+      assert :ok = S3.release_lease_keeping_claim(@shard, Storage.with_clean_touch(b), b[:claim])
+
+      clean = lock_body(store)
+      assert clean["owner"] == Storage.released_owner()
+      assert clean["released_by"] == @a, "a clean marker names the holder B took from"
+      assert clean["took_from"] == [@a]
+
+      assert {:ok, c} = S3.acquire_lease(@shard, @c, 30_000)
+      assert Storage.floor_owners(c) == [@a]
+    end
+
+    test "an ordinary release (B served) leaves no chain in the marker", %{store: store} do
       assert {:ok, b} = S3.acquire_lease(@shard, @b, 30_000)
       assert :ok = S3.release_lease_keeping_claim(@shard, b, b[:claim])
 
       marker = lock_body(store)
-      assert marker["owner"] == Storage.released_owner()
       assert marker["released_by"] == @b
-      assert marker["took_from"] == [@a]
+      refute Map.has_key?(marker, "took_from"), "B served: the chain stops at its release"
 
       assert {:ok, c} = S3.acquire_lease(@shard, @c, 30_000)
-      assert Storage.floor_owners(c) == [@b, @a]
+      assert Storage.floor_owners(c) == [@b]
     end
   end
 end
