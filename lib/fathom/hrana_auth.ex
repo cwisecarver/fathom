@@ -450,8 +450,9 @@ defmodule Fathom.HranaAuth do
         # directory's own validation disagrees — surface it as the same error.
         case Directory.bump_token_version(canonical) do
           {:ok, version} ->
+            version = lift_over_storage_floor(canonical, version)
             # No bump instant ⇒ no grace: a revoke kills the previous version immediately.
-            Revocations.put(canonical, version, nil)
+            Revocations.raise_floor(canonical, version, nil)
             _ = back_token_floor(canonical, version)
             notify_revocation(canonical, version, nil)
             {:ok, version}
@@ -544,9 +545,38 @@ defmodule Fathom.HranaAuth do
          # Counted regardless of the individual result, matching the pre-#31 `Enum.each` +
          # `length/1`: the return has always been "how many shards this call covered", not "how
          # many succeeded".
-         _ = revoke(id)
+         _ = sweep_revoke(id)
          acc + 1
        end)}
+    end
+  end
+
+  @doc """
+  `revoke/1` as the bulk sweep runs it (`RevokeJob`, and `revoke_issued_before(async: false)`): an id
+  with NO directory row and a storage floor is a freed id, skipped (2026-12-04 review #6). The sweep's
+  LEFT JOIN reads a missing row as floor 1, so it selects every old ledger row of a deleted id the reuse
+  recipe freed; its real floor is the storage floor, which already kills those tokens, and `revoke/1`
+  would INSERT an `active` v0 row that makes the re-provision fail `:already_exists`. An unreadable
+  store is an error to retry, not a guess. An id with no row and no floor is still revoked (a token
+  minted for a floor-less shard verifies at 1; 2026-12-01 #12).
+  """
+  @spec sweep_revoke(term()) ::
+          {:ok, pos_integer()} | {:skip, :freed_id} | {:error, :invalid_shard_id | term()}
+  def sweep_revoke(shard_id) do
+    with {:ok, canonical} <- ShardId.cast(shard_id) do
+      case Directory.get(canonical) do
+        {:ok, _} ->
+          revoke(canonical)
+
+        :error ->
+          case Fathom.Shard.Storage.read_token_floor(canonical) do
+            {:ok, floor} when is_integer(floor) and floor > 0 -> {:skip, :freed_id}
+            {:ok, _} -> revoke(canonical)
+            {:error, reason} -> {:error, {:token_floor_unreadable, reason}}
+          end
+      end
+    else
+      _ -> {:error, :invalid_shard_id}
     end
   end
 
@@ -569,8 +599,9 @@ defmodule Fathom.HranaAuth do
       {:ok, canonical} ->
         case Directory.rotate_token(canonical) do
           {:ok, version} ->
+            version = lift_over_storage_floor(canonical, version)
             bumped_at = DateTime.utc_now()
-            Revocations.put(canonical, version, bumped_at)
+            Revocations.raise_floor(canonical, version, bumped_at)
             _ = back_token_floor(canonical, version)
             notify_revocation(canonical, version, bumped_at)
             token_for(canonical, Keyword.put(opts, :version, version))
@@ -594,6 +625,28 @@ defmodule Fathom.HranaAuth do
   # (`Directory.Reconcile`, `:token_backfill`), and `Tenants.purge/1` re-drives `mirror_floor/1` under
   # the DeleteJob's retries, because a deleted id's mirror is the only thing left once its row is
   # hard-deleted for reuse. Returns the write's outcome for those callers; revoke/rotate ignore it.
+  # A bump that lands at or below the durable storage floor F revokes nothing: tokens at F still
+  # verify (the floor is the lowest LIVE version). That is the directory sitting below F after a
+  # Postgres PITR, or a reused id's row re-created low (2026-12-04 review #1). Lift the directory to
+  # `F + 1` and answer that version, so the revoke kills what it was run to kill, a rotate's minted
+  # token is not dead on arrival, and `Revocations.raise_floor/3` never has a lower number to
+  # cache. An unreadable store leaves the bump as it is: a revoke must not fail on an S3 outage, and
+  # `back_token_floor/2` already tolerates the same failure.
+  defp lift_over_storage_floor(shard_id, version) do
+    case Fathom.Shard.Storage.read_token_floor(shard_id) do
+      {:ok, floor} when is_integer(floor) and floor >= version ->
+        _ = Directory.raise_token_version(shard_id, floor + 1)
+        floor + 1
+
+      _ ->
+        version
+    end
+  rescue
+    _ -> version
+  catch
+    :exit, _ -> version
+  end
+
   defp back_token_floor(shard_id, version) do
     case Fathom.Shard.Storage.put_token_floor(shard_id, version) do
       :ok ->

@@ -198,6 +198,20 @@ defmodule Fathom.HranaAuth.Revocations do
     :ok
   end
 
+  @doc """
+  Caches a floor that can only RISE: the monotonic form of `put/3`, for the revoke/rotate that has just
+  bumped the directory (2026-12-04 review #1). `put/3` overwrites, so when the directory sat below
+  the durable storage floor (a Postgres PITR, a reused id) it LOWERED this node's cached floor from the
+  storage floor to `dir + 1`, and the revoked tokens in between verified again until a restart. Same
+  semantics as the NOTIFY path (`put_max/4`): a lower or equal version keeps the cached floor and its
+  bump instant.
+  """
+  @spec raise_floor(String.t(), non_neg_integer(), DateTime.t() | nil) :: :ok
+  def raise_floor(shard_id, version, bumped_at) do
+    put_max(shard_id, version, bumped_at)
+    :ok
+  end
+
   @impl true
   def init(_opts) do
     # public read_concurrency: verify/2 runs in the stream process and reads directly.

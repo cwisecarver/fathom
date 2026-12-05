@@ -46,16 +46,26 @@ defmodule Fathom.HranaAuth.RevokeJob do
 
   @impl Oban.Worker
   def perform(%Oban.Job{args: %{"shard_id" => shard_id}}) do
-    case Fathom.HranaAuth.revoke(shard_id) do
+    case Fathom.HranaAuth.sweep_revoke(shard_id) do
       {:ok, version} ->
         Logger.info("hrana token revoke: #{shard_id} floor -> v#{version} (bulk sweep)")
         :ok
+
+      {:skip, :freed_id} ->
+        Logger.info(
+          "hrana token revoke: #{shard_id} has no directory row and a storage floor; skipped"
+        )
+
+        {:cancel, :freed_id}
 
       # A shard that vanished between selection and execution (deleted tenant) is not a failure:
       # its tokens cannot be used against a shard that no longer exists.
       {:error, :invalid_shard_id} ->
         Logger.info("hrana token revoke: #{shard_id} is gone or invalid; nothing to revoke")
         {:cancel, :invalid_shard_id}
+
+      {:error, _} = error ->
+        error
     end
   end
 end
