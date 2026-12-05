@@ -183,15 +183,22 @@ defmodule Fathom.Shard.TempReaper do
   end
 
   # Runs inside `list_dir_isolated`'s side process (expert review 2026-11-04 #16): keep only the
-  # names the three consumers of the listing look at (orphan temps, quarantine copies, retained
-  # markers), so the reaper never copies or retains the fleet-sized name list. A SUPERSET of what
+  # names the consumers of the listing look at (orphan temps, quarantine copies, retained markers and
+  # claimed copies), so the reaper never copies or retains the fleet-sized name list. A SUPERSET of what
   # each consumer re-checks; `Retained.reconcile/2` still sees every `.db.retained` name, so its
   # forget-what-is-missing logic is unchanged.
   @doc false
   @spec interesting([String.t()]) :: [String.t()]
   def interesting(names) do
     temps = for n <- names, Storage.temp_orphan?(n), do: n
-    retained = for n <- names, String.ends_with?(n, ".db.retained"), do: n
+
+    # `.db.retained.open` is a claimed copy: `Retained.reconcile/2` restores one a dead coordinator
+    # stranded, and never saw the name while this filter dropped it (2026-12-04 review #4).
+    retained =
+      for n <- names,
+          String.ends_with?(n, ".db.retained") or String.ends_with?(n, ".db.retained.open"),
+          do: n
+
     Enum.uniq(temps ++ Shard.quarantine_files_in(names, "") ++ retained)
   end
 

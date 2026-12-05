@@ -21,7 +21,8 @@ defmodule Fathom.Shard.TempReaperListingTest do
       "c.db.fenced.123",
       "d.db.forked.1",
       "e.db.corrupt.9",
-      "f.db.retained"
+      "f.db.retained",
+      "g.db.retained.open"
     ]
 
     drop = ["plain.db", "plain.db-wal", "plain.db.etag", ".hidden.db.fenced.1", "notes.txt"]

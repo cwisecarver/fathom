@@ -426,14 +426,22 @@ defmodule Fathom.Shard.RetainedTest do
     assert Retained.stats().count == 1
   end
 
+  # A claim as production makes it: the drop-time `.retained` marker (retained two hours ago) renamed.
+  defp claim_by_rename!(path) do
+    File.write!(Retained.marker(path), "")
+    File.touch!(Retained.marker(path), System.os_time(:second) - 2 * 3_600)
+    File.rename!(Retained.marker(path), Retained.claimed_marker(path))
+  end
+
   # Expert review 2026-12-01 #23. A coordinator that dies between `claim/2` and `settle_claim!/1` leaves
   # `.retained.open`: not indexed (the marker has the other name), so no budget evicts it, and read as
   # clean, so nothing flushes it. Only a later open of the same tenant noticed it. The reaper's listing
   # now puts a claimed copy with NO coordinator back under the budget, and leaves one an open owns.
   test "a claimed copy stranded by a dead coordinator is put back under the budget", %{id: id} do
     path = fixture!("#{id}s", 1_000)
-    File.write!(Retained.claimed_marker(path), "")
-    File.touch!(Retained.claimed_marker(path), System.os_time(:second) - 2 * 3_600)
+    claim_by_rename!(path)
+    # The claim's age is its ctime, which cannot be set: a zero minimum is "old enough".
+    Env.put!(:retained_stranded_min_age_s, 0)
     {:ok, names} = File.ls(Shard.data_dir())
 
     Retained.reconcile(names, Shard.data_dir())
@@ -447,11 +455,36 @@ defmodule Fathom.Shard.RetainedTest do
     refute File.exists?(path), "a restored copy must be evictable like any other"
   end
 
+  # 2026-12-04 review #4: the reaper's listing filter dropped `.db.retained.open`, so the test above (which
+  # hands `reconcile/2` an unfiltered `File.ls`) passed while production never restored a stranded claim.
+  # This one goes through the reaper's own sweep.
+  test "the reaper's sweep restores a stranded claim (its listing filter keeps the claimed name)",
+       %{id: id} do
+    path = fixture!("#{id}r", 1_000)
+    claim_by_rename!(path)
+    Env.put!(:retained_stranded_min_age_s, 0)
+
+    start_supervised!(Fathom.Shard.TempReaper)
+    Fathom.Shard.TempReaper.sweep()
+    # `restore_stranded` runs in the index server; a call to it orders after the cast.
+    assert Retained.stats().count == 1
+
+    assert File.exists?(Retained.marker(path)), "the sweep did not restore the stranded claim"
+    refute Retained.claimed?(path)
+  end
+
   # The coordinator's own `claim/2` skips the server when it sees no `.retained` marker, so a registry
   # check alone is racy (an open that registers just after it looks); a FRESH claim is never touched.
-  test "a freshly claimed copy is left alone even with no coordinator registered", %{id: id} do
+  #
+  # 2026-12-04 review #4: the claim is a RENAME of the drop-time marker, which keeps that marker's old
+  # mtime, so the fixture must be built the way production builds it. It used to `File.write!` a
+  # marker (fresh mtime), which is a state production never has, and the gate on mtime passed it.
+  test "a claim of a long-retained copy is still fresh: the gate reads the claim, not the retain",
+       %{id: id} do
     path = fixture!("#{id}f", 1_000)
-    File.write!(Retained.claimed_marker(path), "")
+    claim_by_rename!(path)
+    {:ok, %File.Stat{mtime: mtime}} = File.stat(Retained.claimed_marker(path), time: :posix)
+    assert mtime < System.os_time(:second) - 3_600, "fixture: the claim kept the old retain mtime"
     {:ok, names} = File.ls(Shard.data_dir())
 
     Retained.reconcile(names, Shard.data_dir())

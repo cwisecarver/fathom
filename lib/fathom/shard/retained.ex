@@ -349,14 +349,23 @@ defmodule Fathom.Shard.Retained do
   # the file believing it unclaimed while the rename gave it a `.retained` marker, the state audit
   # 2026-11-28 #2 exists to prevent. A claim older than `@stranded_claim_min_age_s` belongs to no open
   # in progress (an open holds a claim for seconds), so that window cannot be hit.
+  #
+  # The age is the marker's CTIME, not its mtime (2026-12-04 review #4): the claim is a `rename` of the
+  # drop-time `.retained` marker, and a rename keeps mtime (the retain-time, so a copy retained an hour
+  # ago read as aged the moment it was claimed) while it moves ctime. ctime also moves on a chmod or a
+  # link-count change, which only makes a claim look younger, the safe way. The one-hour default is
+  # overridable so a test can age a claim without a clock (ctime cannot be set).
   @stranded_claim_min_age_s 3_600
+
+  defp stranded_claim_min_age_s,
+    do: Application.get_env(:fathom, :retained_stranded_min_age_s, @stranded_claim_min_age_s)
 
   defp restore_stranded(state, id, path) do
     claimed = claimed_marker(path)
-    cutoff = System.system_time(:second) - @stranded_claim_min_age_s
+    cutoff = System.system_time(:second) - stranded_claim_min_age_s()
 
     case Fathom.FS.stat(claimed, time: :posix) do
-      {:ok, %File.Stat{mtime: mtime}} when mtime < cutoff ->
+      {:ok, %File.Stat{ctime: ctime}} when ctime <= cutoff ->
         restore_stranded_aged(state, id, path)
 
       _fresh_or_gone ->
