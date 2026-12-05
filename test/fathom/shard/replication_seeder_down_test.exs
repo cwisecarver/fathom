@@ -49,6 +49,10 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
             send(test, {:peer_got, :seed_abort, shard})
             :gen_tcp.send(sock, Protocol.encode_reject(shard, :unknown_shard, 0))
 
+          {:ok, {:seed_end, shard}} ->
+            send(test, {:peer_got, :seed_end, shard})
+            :gen_tcp.send(sock, Protocol.encode_ack(shard, 0))
+
           {:ok, %Push{shard_id: s, offset: o, payload: p}} ->
             :gen_tcp.send(sock, Protocol.encode_ack(s, o + byte_size(p)))
 
@@ -130,6 +134,38 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
       "the shard stayed refused :already_in_flight after its seeder died",
       5_000
     )
+  end
+
+  # Expert review 2026-12-04 #7: a seeder that dies AFTER `seed_end` (its reply wait timing out while the
+  # follower still syncs the seed) used to trigger a `seed_abort` too. The follower answers the end and
+  # every abort, so one waiter got two answers and the second landed on the next push or seed.
+  test "a seeder that dies after seed_end does not also send a seed_abort" do
+    pid = shipper!(peer!(self()))
+    shard = "ended_then_died"
+
+    seeder =
+      spawn(fn ->
+        Shipper.seed_begin(pid, begin_seed(shard))
+        Shipper.seed_end(pid, shard)
+        Process.sleep(:infinity)
+      end)
+
+    assert_receive {:peer_got, :seed_end, ^shard}, 2_000
+    Await.until(fn -> MapSet.member?(:sys.get_state(pid).seed_ended, shard) end, "fixture")
+
+    Process.exit(seeder, :kill)
+
+    Await.until(
+      fn -> not Map.has_key?(:sys.get_state(pid).seed_monitors, shard) end,
+      "the shipper never saw the seeder die"
+    )
+
+    refute_receive {:peer_got, :seed_abort, ^shard},
+                   300,
+                   "a seeder that had already sent seed_end also triggered a seed_abort: the follower's " <>
+                     "second answer lands on the next waiter"
+
+    assert MapSet.new() == :sys.get_state(pid).seed_ended
   end
 
   test "the abort's answer does not complete a later push's waiter" do

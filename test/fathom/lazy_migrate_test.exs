@@ -369,6 +369,25 @@ defmodule Fathom.LazyMigrateTest do
     assert_enqueued(worker: ShardMigrationJob, args: %{shard_id: shard, target: 2})
   end
 
+  # Expert review 2026-12-04 #9: `remote_drain: false` returns a remotely held lease at once and the
+  # comment promises "the async job does the asking", but nothing queued that job: the laggard waited
+  # for the rollout sweep or a touch after the holder idled out.
+  test "an inline migration that finds the lease held elsewhere hands the shard to the async job",
+       %{shard: shard} do
+    Application.put_env(:fathom, :migrate_on_touch, :inline)
+    seed_v1!(shard)
+    {:ok, _} = Migrator.release(2, "v2", @v2_statements)
+    Migrator.HeadCache.refresh()
+
+    {:ok, lease} = Storage.acquire_lease(shard, "other@node#1", 60_000)
+    on_exit(fn -> Storage.release_lease(shard, lease) end)
+
+    assert {:error, {:shard_migrating, {:held, _}}} = Fathom.Shards.checkout(shard)
+
+    assert {:ok, %{schema_version: 1}} = Directory.get(shard)
+    assert_enqueued(worker: ShardMigrationJob, args: %{shard_id: shard, target: 2})
+  end
+
   # Expert review 2026-10-29 #3: the inline migration's replay and verify take a BackgroundScanGate
   # permit. A TENANT is waiting on this checkout, so with every permit taken it waits a few seconds
   # (`@inline_scan_wait_ms`), not an Oban job's two minutes, and then degrades like `:shard_busy`:

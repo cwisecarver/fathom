@@ -640,6 +640,15 @@ defmodule Fathom.Shards do
       {:error, :background_scan_busy} ->
         enqueue_migrate_on_touch(shard_id)
 
+      # A lease held on ANOTHER NODE (`remote_drain: false` returns it at once): the checkout fails as
+      # an ordinary open of a remotely held shard does, but the shard is handed to the async job, which
+      # does the asking (the command-poller drain) the comment on this call promises. Before, nothing
+      # was queued: the laggard waited for the rollout sweep or a touch after the holder idled out
+      # (2026-12-04 review #9).
+      {:retry, {:held, _} = reason} ->
+        enqueue_migrate_on_touch(shard_id)
+        {:error, {:shard_migrating, reason}}
+
       # Another worker holds it — the caller retries.
       {:retry, reason} ->
         {:error, {:shard_migrating, reason}}

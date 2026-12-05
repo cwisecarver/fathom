@@ -100,6 +100,10 @@ defmodule Fathom.Shard.Replication.Shipper do
     # `shard_id => {seeder_pid, monitor_ref}`: the process that owns a seed's waiter, watched so a
     # seeder that dies mid-stream does not strand it (expert review 2026-12-01 #10).
     seed_monitors: %{},
+    # Shards whose seeder has already had its `seed_end` forwarded: the follower's ONE answer to it is
+    # coming, so a seeder that dies after this point must not also trigger a `seed_abort` (a second
+    # answer; 2026-12-04 review #7).
+    seed_ended: MapSet.new(),
     chunk_calls: MapSet.new()
   ]
 
@@ -311,7 +315,14 @@ defmodule Fathom.Shard.Replication.Shipper do
     for {_shard, {_pid, mon}} <- state.seed_monitors, do: Process.demonitor(mon, [:flush])
 
     {:reply, :ok,
-     %{state | waiters: %{}, seeds: MapSet.new(), seed_monitors: %{}, reply_check: nil}}
+     %{
+       state
+       | waiters: %{},
+         seeds: MapSet.new(),
+         seed_monitors: %{},
+         seed_ended: MapSet.new(),
+         reply_check: nil
+     }}
   end
 
   def handle_call({:seed_chunk, _shard_id, _frame}, _from, %{sock: nil} = state),
@@ -502,6 +513,12 @@ defmodule Fathom.Shard.Replication.Shipper do
     if seed_owner?(state, shard_id, from) do
       # Queued (#14); a failure drops the link via the writer's `{:send_failed, …}`, as before.
       Writer.frame(state.writer, seed_frame(shard_id, frame), nil, 0)
+
+      state =
+        if frame == :end,
+          do: %{state | seed_ended: MapSet.put(state.seed_ended, shard_id)},
+          else: state
+
       {:noreply, state}
     else
       not_seeding(state, shard_id, frame, from)
@@ -870,6 +887,7 @@ defmodule Fathom.Shard.Replication.Shipper do
         waiters: %{},
         seeds: MapSet.new(),
         seed_monitors: %{},
+        seed_ended: MapSet.new(),
         chunk_calls: MapSet.new(),
         reply_check: nil
     }
@@ -948,7 +966,7 @@ defmodule Fathom.Shard.Replication.Shipper do
 
       {{_pid, mon}, monitors} ->
         Process.demonitor(mon, [:flush])
-        %{state | seed_monitors: monitors}
+        %{state | seed_monitors: monitors, seed_ended: MapSet.delete(state.seed_ended, shard)}
     end
   end
 
@@ -959,11 +977,24 @@ defmodule Fathom.Shard.Replication.Shipper do
   # instead (rig 2026-10-03, the hazard `seed_frame`'s comment describes). Parked on `self()`, the
   # answer is `send`-ed here and the catch-all `handle_info/2` discards it. A disconnect clears
   # everything through `drop/2`, as before.
+  #
+  # NOT AFTER `seed_end` (2026-12-04 review #7). The follower answers `seed_end` once and ANSWERS EVERY
+  # ABORT, so a seeder that died after sending it (its 30 s `await_seed_reply` timing out while the
+  # follower is still syncing a multi-GB file, then exiting normally) got a second answer for one
+  # waiter: the first cleared the parked waiter, and the second completed whatever push or seed
+  # registered next, the off-by-one chain above. After `:end` only park: the seed_end's own answer is
+  # the one the parked waiter absorbs.
   defp seeder_down(state, shard, pid) do
-    state = %{state | seed_monitors: Map.delete(state.seed_monitors, shard)}
+    ended? = MapSet.member?(state.seed_ended, shard)
+
+    state = %{
+      state
+      | seed_monitors: Map.delete(state.seed_monitors, shard),
+        seed_ended: MapSet.delete(state.seed_ended, shard)
+    }
 
     if Map.get(state.waiters, shard) == pid and state.writer != nil do
-      Writer.frame(state.writer, seed_frame(shard, :abort), nil, 0)
+      if not ended?, do: Writer.frame(state.writer, seed_frame(shard, :abort), nil, 0)
       %{state | waiters: Map.put(state.waiters, shard, self())}
     else
       state

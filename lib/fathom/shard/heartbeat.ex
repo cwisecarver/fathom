@@ -923,9 +923,12 @@ defmodule Fathom.Shard.Heartbeat do
   # shards stealable while it keeps serving (split-brain), so refuse loudly and leave it. Rescued so
   # a storage exception logs and returns rather than crashing (harmless in a supervised child, but
   # it keeps the crash report out of the logs).
+  # Never raises: it runs from an `after` (see `recheck_previous_incarnation/2`), where a raise would
+  # replace the recheck's own outcome. A failed write only means the next boot judges the older nonce.
   defp write_incarnation(path, current) do
-    File.mkdir_p!(Path.dirname(path))
-    File.write(path, current)
+    _ = File.mkdir_p(Path.dirname(path))
+    _ = File.write(path, current)
+    :ok
   end
 
   defp recheck_previous_incarnation(prev_owner, prev_exp) do
@@ -951,8 +954,8 @@ defmodule Fathom.Shard.Heartbeat do
           :absent
       end
 
-    # Now the predecessor has been judged, whatever the verdict: this incarnation's nonce replaces its
-    # own (see `clear_previous_incarnation/0`).
+    # Written before the completion event so an observer of the event sees the file settled; the
+    # `after` below repeats it for the paths that never reach here (a raise in the store calls).
     write_incarnation(incarnation_file(), incarnation())
 
     # Observable completion of the OFF-PROCESS recheck (expert review 2026-09-05 #25): nothing
@@ -976,6 +979,14 @@ defmodule Fathom.Shard.Heartbeat do
       )
 
       :ok
+  after
+    # This incarnation's nonce replaces the predecessor's WHATEVER the recheck did (see
+    # `clear_previous_incarnation/0`; 2026-12-04 review #8). It sat at the end of the try, so a raise in
+    # `read_heartbeat`/`clear_heartbeat` (a Finch pool exhausted at boot is the 2026-12-01 #8 scenario)
+    # went to the rescue and skipped it for this incarnation's whole life: the next boot judged the
+    # older nonce and never this one, leaving the locks this incarnation took `{:held, me}` for TTL plus
+    # the steal margin. The predecessor, being older, is the likelier to have expired on its own.
+    write_incarnation(incarnation_file(), incarnation())
   end
 
   # Expert review round-2 #16: "shares the .incarnation file" is NOT proof the

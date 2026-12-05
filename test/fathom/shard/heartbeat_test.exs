@@ -10,7 +10,7 @@ defmodule Fathom.Shard.HeartbeatTest do
   import ExUnit.CaptureLog
 
   alias Fathom.Shard.{Heartbeat, Storage}
-  alias Fathom.Test.Env
+  alias Fathom.Test.{Await, Env}
 
   @ttl 30_000
 
@@ -1255,6 +1255,53 @@ defmodule Fathom.Shard.HeartbeatTest do
       send(pid, {:clear_previous_incarnation, prev_owner, prev_exp})
       assert_receive {:recheck, ^ref, ^prev_owner, :cleared}, 2_000
       assert File.read!(inc_file) == Heartbeat.incarnation()
+    end
+
+    # Expert review 2026-12-04 #8. The nonce was written at the END of the recheck's try, so a raise in
+    # the store calls (the rescue) skipped it for the incarnation's whole life, and the next boot
+    # judged the older nonce and never this one: the shards this incarnation held stayed `{:held, me}`
+    # for TTL plus the steal margin instead of one renew interval.
+    test "a recheck that raises still leaves this incarnation's nonce in the file" do
+      inc_file = Path.join(Path.dirname(Fathom.Shard.db_path("x")), ".incarnation")
+      prev_content = File.read(inc_file)
+      File.mkdir_p!(Path.dirname(inc_file))
+      File.write!(inc_file, "raisenonce88")
+      prev_owner = "#{node()}#raisenonce88"
+      {:ok, _} = Storage.renew_heartbeat(prev_owner, 60_000)
+
+      on_exit(fn ->
+        Storage.clear_heartbeat(prev_owner)
+
+        case prev_content do
+          {:ok, c} -> File.write!(inc_file, c)
+          _ -> File.rm(inc_file)
+        end
+      end)
+
+      :ok = stop_supervised(Fathom.Shard.Heartbeat)
+      pid = start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_raise_prev)
+      _ = :sys.get_state(pid)
+      assert {:ok, %{expires_at_ms: prev_exp}} = Storage.read_heartbeat(prev_owner)
+      assert File.read!(inc_file) == "raisenonce88", "fixture: the recheck is still pending"
+
+      Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+
+      Env.put!(
+        :faulty_before,
+        {:read_heartbeat, fn owner -> if owner == prev_owner, do: raise("store down") end}
+      )
+
+      capture_log(fn ->
+        send(pid, {:clear_previous_incarnation, prev_owner, prev_exp})
+
+        Await.until(
+          fn -> File.read!(inc_file) != "raisenonce88" end,
+          "the raised recheck never wrote this incarnation's nonce"
+        )
+      end)
+
+      assert File.read!(inc_file) == Heartbeat.incarnation(),
+             "the raised recheck skipped the nonce write: the next boot would judge the older one"
     end
   end
 end
