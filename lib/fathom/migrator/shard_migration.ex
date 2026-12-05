@@ -757,7 +757,9 @@ defmodule Fathom.Migrator.ShardMigration do
   # renewer is killed, since a late renew is worse than none.
   @renewer_stop_wait_ms 10_000
 
-  defp stop_renewer(pid) do
+  # Public for `Fathom.Tenants.fork_into_leased_dst/2`, which runs the same renewer shape (2026-12-04 #11).
+  @doc false
+  def stop_renewer(pid) do
     ref = Process.monitor(pid)
     Process.unlink(pid)
     send(pid, :stop)
@@ -778,7 +780,8 @@ defmodule Fathom.Migrator.ShardMigration do
   # backoff: a store blip at the end of a long run must not cost every peer a TTL (expert review
   # 2026-12-01 #19). A raise is a failure too, and nothing here may mask the migration's own result.
   @release_attempts 3
-  defp release_lease_retrying(shard_id, lease, attempt \\ 1) do
+  @doc false
+  def release_lease_retrying(shard_id, lease, attempt \\ 1) do
     result =
       try do
         Storage.release_lease(shard_id, lease, lease[:claim])
@@ -1457,12 +1460,23 @@ defmodule Fathom.Migrator.ShardMigration do
   # it would not harm). NOT refused: a chain-jumper (retained BELOW the target: it never lived on the
   # skipped versions), a NULL retained version (unknowable, left to the existing paths), and a shard
   # already at or below the target (the completed-revert no-op the 1e075bb2 retry relies on).
+  #
+  # THE RETAINED VERSION MAY ALSO BE ABOVE THE LIVE ONE (2026-12-04 review #2). A revert's own cutover
+  # records the version it left (`revert(3, 2)` on 1 -> 2 -> 3 leaves live = 2, retained = 3) and stamps
+  # `last_active_at == cutover_at`, yet the live bytes are the old `@2` copy and still hold every write
+  # made between the 1 -> 2 and 2 -> 3 cutovers. The next `revert(2, 1)` (the obvious way to step back
+  # one version at a time after `revert(3, 1)` was refused) used to pass every check, the write-age guard
+  # included, and discarded them unforced. A retained version above BOTH the target and the live version
+  # is exactly that state (a forward cutover always records one below the live version). Given
+  # `live > to`, "a retained version above the target, other than the live one" covers both cases:
+  # below the live version (the 2026-12-01 #5 skip) and above it (this one).
   defp intermediate_guard(_shard_id, _to_version, true), do: :ok
 
   defp intermediate_guard(shard_id, to_version, false) do
     case Directory.get(shard_id) do
       {:ok, %{schema_version: live, retained_version: retained}}
-      when is_integer(retained) and live > retained and retained > to_version ->
+      when is_integer(retained) and live > to_version and retained > to_version and
+             retained != live ->
         {:error,
          {:intermediate_writes_discarded,
           %{

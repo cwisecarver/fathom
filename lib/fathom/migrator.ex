@@ -1508,7 +1508,10 @@ defmodule Fathom.Migrator do
     Directory.stream_ids_at_version(from_version, @enqueue_chunk)
     |> Stream.chunk_every(@enqueue_chunk)
     |> Enum.reduce(0, fn ids, acc ->
-      ids = if skip_guarded? and not force?, do: Directory.ids_passing_write_age(ids), else: ids
+      ids =
+        if skip_guarded? and not force?,
+          do: Directory.ids_passing_revert_guards(ids, to_version),
+          else: ids
 
       # Expert review #23: the per-shard dedup in `BulkEnqueue.unique/1` ignores `force`, so in the
       # intended operator flow — non-force sweep, guard cancels some shards, re-issue with

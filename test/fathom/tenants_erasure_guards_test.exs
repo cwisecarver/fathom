@@ -121,6 +121,50 @@ defmodule Fathom.TenantsErasureGuardsTest do
     assert {:ok, _} = Task.await(fork, 10_000)
   end
 
+  # Expert review 2026-12-04 #11 (the 2026-12-01 #19 fix for the migrator's renewer, which this fork site
+  # missed): `stop_fork_renewer/1` sent `:stop` and returned, and the release followed at once, so a renew
+  # already in flight re-extended the dst lock AFTER the release; its If-Match delete then read the 412
+  # as success and `tenant-fork@...` held the new tenant's lock for another TTL. The fork must not return
+  # (and so not release) until the renewer is gone. The hook recognises the renewer by its link to the
+  # forking task: the hook is global and other tests' coordinators renew too.
+  test "the fork's renewer is gone before the dst lease is released", %{id: src, dst: dst} do
+    {:ok, _} = Directory.resolve(src)
+    write!(src, ["CREATE TABLE t (v TEXT)", "INSERT INTO t VALUES ('a')"])
+    flush!(src)
+
+    Env.put!(:shard_lease_ttl_ms, 90)
+    Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+    test_pid = self()
+
+    task = Task.async(fn -> receive do: (:start -> Tenants.fork(src, dst)) end)
+    task_pid = task.pid
+
+    # The copy must outlive the renewer's first tick (ttl/3 = 30 ms), or the renewer is never reached.
+    Env.put!(:faulty_before, {:fork_shard, fn id -> if id == dst, do: Process.sleep(200) end})
+
+    Env.put!(:faulty_renew_lease, fn ->
+      {:links, links} = Process.info(self(), :links)
+
+      if task_pid in links do
+        send(test_pid, {:renewing, self()})
+        receive do: (:go -> :ok)
+      end
+    end)
+
+    send(task.pid, :start)
+    assert_receive {:renewing, renewer}, 10_000
+    ref = Process.monitor(renewer)
+
+    assert Task.yield(task, 800) == nil,
+           "the fork returned (and released the dst lease) while its renewer was still inside a renew"
+
+    Env.delete!(:faulty_renew_lease)
+    send(renewer, :go)
+    assert_receive {:DOWN, ^ref, :process, ^renewer, _}, 5_000
+    assert {:ok, _} = Task.await(task, 30_000)
+    assert Storage.lease_holder(dst) == :free
+  end
+
   # --- #13 ------------------------------------------------------------------------------------
 
   describe "Snapshots.restore/3 vs tombstones (#13)" do

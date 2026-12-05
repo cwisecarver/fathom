@@ -208,9 +208,13 @@ defmodule Fathom.Tenants do
                 discard_if_erased(src, dst)
               end
             after
-              stop_fork_renewer(renewer)
-              # Keeps a takeover's lineage claim (expert review 2026-10-12 #3).
-              Storage.release_lease(dst, lease, lease[:claim])
+              # Waits for the renewer to exit (2026-12-04 review #11, the #19 fix for the migrator's
+              # renewer, which this site missed): a fire-and-forget `:stop` let a renew already in flight
+              # re-extend the lock after the release, whose If-Match delete then read its 412 as success
+              # and left `tenant-fork@…` holding the new tenant's lock for a TTL. Keeps a takeover's
+              # lineage claim (expert review 2026-10-12 #3); a failed release is retried.
+              Fathom.Migrator.ShardMigration.stop_renewer(renewer)
+              Fathom.Migrator.ShardMigration.release_lease_retrying(dst, lease)
             end
 
           # Another node/coordinator holds the dst lease — refuse rather than clobber it.
@@ -282,12 +286,6 @@ defmodule Fathom.Tenants do
   defp start_fork_renewer(dst, lease) do
     ttl = fork_lease_ttl()
     spawn_link(fn -> fork_renew_loop(dst, lease, ttl, max(div(ttl, 3), 1)) end)
-  end
-
-  defp stop_fork_renewer(pid) do
-    Process.unlink(pid)
-    send(pid, :stop)
-    :ok
   end
 
   defp fork_renew_loop(dst, lease, ttl, interval) do

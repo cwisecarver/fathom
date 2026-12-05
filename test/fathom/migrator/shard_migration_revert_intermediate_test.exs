@@ -152,6 +152,39 @@ defmodule Fathom.Migrator.ShardMigrationRevertIntermediateTest do
     assert {["v1-era", "v2-era"], 2} = live_rows(shard)
   end
 
+  # Expert review 2026-12-04 #2: the obvious way around the refusal above is to step back one version
+  # at a time, and that landed on the same discard. `revert(3, 2)` stamps `last_active_at ==
+  # cutover_at` (a quiet shard) and records retained = 3, but the live bytes are the old `@2` copy with
+  # every v2-era write in them, so `revert(2, 1)` passed every guard and dropped them unforced.
+  test "stepping back one version at a time is refused too: 3 -> 2 then 2 -> 1", %{shard: shard} do
+    at_v3_after_writes_on_v2!(shard)
+    assert {:ok, %{from: 3, to: 2}} = ShardMigration.revert(shard, 2)
+    assert {:ok, %{schema_version: 2, retained_version: 3}} = Directory.get(shard)
+
+    assert {:error,
+            {:intermediate_writes_discarded,
+             %{live_version: 2, retained_version: 3, to_version: 1}}} =
+             ShardMigration.revert(shard, 1)
+
+    assert {["v1-era", "v2-era"], 2} = live_rows(shard),
+           "the refused revert changed the live object"
+
+    assert {:ok, %{from: 2, to: 1}} = ShardMigration.revert(shard, 1, 4242, force: true)
+    assert {["v1-era"], 1} = live_rows(shard)
+  end
+
+  # Review #10: `revert_stranded` queued, hourly, the reverts the guard always refuses, because its
+  # pre-filter knew only the write-age guard.
+  test "the sweep's pre-filter drops the shards the intermediate guard refuses", %{shard: shard} do
+    at_v3_after_writes_on_v2!(shard)
+
+    assert Directory.ids_passing_revert_guards([shard], 1) == [],
+           "a revert(3, 1) the guard refuses was queued anyway"
+
+    assert Directory.ids_passing_revert_guards([shard], 2) == [shard]
+    assert Directory.ids_passing_revert_guards([], 1) == []
+  end
+
   test "control: a chain-jumper (1 -> 3 in one job, retained 1) reverting to 2 is NOT refused",
        %{shard: shard} do
     seed_v1!(shard)

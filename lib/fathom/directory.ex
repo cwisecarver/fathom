@@ -1705,22 +1705,27 @@ defmodule Fathom.Directory do
   end
 
   @doc """
-  The subset of `ids` whose row passes the revert write-age guard: a cutover stamp exists and
-  `last_active_at` is not past it, i.e. an unforced revert would not be refused
-  (`ShardMigration`'s `write_age_guard/4`; expert review 2026-10-12 #13). `Migrator.revert_stranded/0`
-  uses it to skip shards the guard would refuse, rather than enqueue a job that cancels each hour.
-  Reads the row as stored (an unflushed Recorder touch only makes it under-refuse, the safe
-  direction: the job's own pre-flight flushes first).
+  The subset of `ids` whose row passes the unforced revert guards for a revert to `to_version`: the
+  write-age guard (a cutover stamp exists and `last_active_at` is not past it; `ShardMigration`'s
+  `write_age_guard/4`, expert review 2026-10-12 #13) AND the intermediate-version guard (`intermediate_guard/3`:
+  a retained version above the target, other than the live one, would discard the writes of a version
+  the shard lived on; 2026-12-04 review #10, the sweep knew only the first guard and queued, every
+  hour, a revert the second one always refuses). `Migrator.revert_stranded/0` uses it to skip shards
+  the guards would refuse, rather than enqueue a job that cancels each hour. Reads the row as stored
+  (an unflushed Recorder touch only makes it under-refuse, the safe direction: the job's own
+  pre-flight flushes first).
   """
-  @spec ids_passing_write_age([String.t()]) :: [String.t()]
-  def ids_passing_write_age([]), do: []
+  @spec ids_passing_revert_guards([String.t()], non_neg_integer()) :: [String.t()]
+  def ids_passing_revert_guards([], _to_version), do: []
 
-  def ids_passing_write_age(ids) do
+  def ids_passing_revert_guards(ids, to_version) do
     Repo.all(
       from(s in Shard,
         where:
           s.shard_id in ^ids and not is_nil(s.cutover_at) and not is_nil(s.last_active_at) and
-            s.last_active_at <= s.cutover_at,
+            s.last_active_at <= s.cutover_at and
+            (is_nil(s.retained_version) or s.schema_version <= ^to_version or
+               s.retained_version <= ^to_version or s.retained_version == s.schema_version),
         select: s.shard_id
       )
     )
