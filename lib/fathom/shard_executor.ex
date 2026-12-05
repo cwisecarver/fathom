@@ -514,7 +514,9 @@ defmodule Fathom.ShardExecutor do
            control?: control?,
            deadline: true,
            tag_blobs: true,
-           fence_shard: shard_id,
+           # Named for every statement the pre-statement fence would refuse (`write_candidate?/1`), so a
+           # DDL or maintenance statement that waits on a BUSY is re-checked too (2026-12-04 review #5).
+           fence_shard: if(write_candidate?(head), do: shard_id),
            conn_state?: repl_on? and (dml? or commit_boundary?(head))
          ) do
       {:ok, result} ->

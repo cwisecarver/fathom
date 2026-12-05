@@ -1191,14 +1191,24 @@ defmodule Fathom.Shard.Connection do
     # BUSY, a BUSY at prepare) used to commit whenever the lock freed, including after a terminate had
     # published the fence and taken its snapshot: an ACKed write the released object never contains.
     # The caller names its shard (`:fence_shard`); the waits consult it before each re-run. Only a
-    # write that can wait pays (a process-dictionary slot per DML statement, no ETS read).
-    fence_shard = if dml? and not read?, do: Keyword.get(opts, :fence_shard)
+    # write that can wait pays (a process-dictionary slot per statement the caller names, no ETS read).
+    #
+    # THE CALLER DECIDES WHICH STATEMENTS (2026-12-04 review #5). This was `dml? and not read?`, which
+    # left DDL and maintenance (CREATE/ALTER/DROP/REINDEX, tenant DDL is allowed by default) waiting on a
+    # BUSY with no fence key: they committed past a published fence exactly as #29 describes for DML.
+    # `ShardExecutor` passes `fence_shard` for its fail-closed `write_candidate?/1` set, which is the
+    # set its own pre-statement fence refuses, and not for transaction control (ROLLBACK must always be
+    # able to abandon a fenced stream's transaction).
+    fence_shard = Keyword.get(opts, :fence_shard)
     if fence_shard, do: Process.put(@fence_key, fence_shard)
 
     if dml? and not read? and busy_waiters?(), do: busy_gate(conn)
 
+    # `gated?/0` (a process-dictionary read) before the ETS membership: the cheap test first, so a
+    # statement that never waited pays no ETS read (2026-12-04 review #12; the comment above said
+    # "no ETS read" and the order contradicted it).
     result =
-      if fence_shard && Fathom.Shard.WriteFence.fenced?(fence_shard) && gated?() do
+      if fence_shard && gated?() && Fathom.Shard.WriteFence.fenced?(fence_shard) do
         {:error, :fenced}
       else
         case Keyword.get(opts, :deadline, false) && timeout_ms() do

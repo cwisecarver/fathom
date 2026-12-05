@@ -72,6 +72,47 @@ defmodule Fathom.Shard.BusyFenceTest do
     )
   end
 
+  # Expert review 2026-12-04 #5: the re-check was armed for DML only, so a DDL or maintenance statement
+  # (tenant DDL is allowed by default) that queued on the same BUSY committed past a published fence.
+  test "a DDL statement queued past a published fence is refused, and its table never lands",
+       ctx do
+    test = self()
+
+    spawn(fn ->
+      {:ok, conn} = Connection.open(ctx.path, tenant?: true)
+      send(test, :writing)
+
+      result =
+        Connection.query(conn, "CREATE TABLE fenced_ddl (a INTEGER)", [],
+          deadline: true,
+          dml?: false,
+          control?: true,
+          fence_shard: ctx.shard
+        )
+
+      send(test, {:ddl, result})
+      Connection.close(conn)
+    end)
+
+    assert_receive :writing, 2_000
+
+    Fathom.Test.Await.until(
+      fn -> :ets.info(@queue, :size) == 1 end,
+      "the DDL statement never reached the busy queue"
+    )
+
+    WriteFence.fence(ctx.shard)
+    assert {:ok, _} = q(ctx.holder, "ROLLBACK", nil)
+
+    assert_receive {:ddl, result}, 6_000
+
+    assert result == {:error, :fenced},
+           "a DDL statement that waited on a BUSY committed past the fence: #{inspect(result)}"
+
+    assert {:ok, %{rows: []}} =
+             q(ctx.holder, "SELECT name FROM sqlite_master WHERE name = 'fenced_ddl'", nil)
+  end
+
   test "control: without the fence the queued writer commits when the lock frees", ctx do
     queued_writer(ctx.path, ctx.shard)
     assert {:ok, _} = q(ctx.holder, "ROLLBACK", nil)
