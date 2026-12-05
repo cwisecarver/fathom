@@ -13,6 +13,9 @@ defmodule Fathom.HranaAuthFloorLiftTest do
   `:already_exists`. A freed id with a storage floor is skipped.
   """
   use Fathom.DataCase, async: false
+  use Oban.Testing, repo: Fathom.Repo
+
+  import Ecto.Query
 
   alias Fathom.Directory
   alias Fathom.HranaAuth
@@ -64,19 +67,40 @@ defmodule Fathom.HranaAuthFloorLiftTest do
     assert {:ok, _} = HranaAuth.authorize(id, token)
   end
 
-  test "the sweep skips a freed id (no row, a storage floor) and does not create its row" do
-    id = uniq("freed")
-    :ok = Storage.put_token_floor(id, 5)
+  # Driven through the entry points that exist without the fix (`revoke_issued_before/2` and the Oban job),
+  # so the failure on the unfixed code is the bug itself ("a row was created"), not a missing function.
+  defp mint_then_free!(id) do
+    {:ok, _} = Directory.resolve(id)
+    {:ok, _token} = HranaAuth.token_for(id)
+    Fathom.Repo.delete_all(from(s in Fathom.Directory.Shard, where: s.shard_id == ^id))
     assert :error = Directory.get(id)
+  end
 
-    assert {:skip, :freed_id} = HranaAuth.sweep_revoke(id)
+  defp future_cutoff, do: DateTime.add(DateTime.utc_now(), 60, :second)
+
+  test "the sync sweep skips a freed id (no row, a storage floor) and does not create its row" do
+    id = uniq("freed")
+    mint_then_free!(id)
+    :ok = Storage.put_token_floor(id, 5)
+
+    assert {:ok, _} = HranaAuth.revoke_issued_before(future_cutoff(), async: false)
     assert :error = Directory.get(id), "the sweep created a phantom directory row for a freed id"
   end
 
-  test "the sweep still revokes an id with no row and no storage floor" do
-    id = uniq("nofloor")
-    assert :error = Directory.get(id)
+  test "the RevokeJob skips a freed id too" do
+    id = uniq("freedjob")
+    mint_then_free!(id)
+    :ok = Storage.put_token_floor(id, 5)
 
-    assert {:ok, 2} = HranaAuth.sweep_revoke(id)
+    assert {:cancel, :freed_id} = perform_job(Fathom.HranaAuth.RevokeJob, %{"shard_id" => id})
+    assert :error = Directory.get(id), "the job created a phantom directory row for a freed id"
+  end
+
+  test "control: the sweep still revokes an id with no row and no storage floor" do
+    id = uniq("nofloor")
+    mint_then_free!(id)
+
+    assert {:ok, _} = HranaAuth.revoke_issued_before(future_cutoff(), async: false)
+    assert {:ok, %{token_version: 2}} = Directory.get(id)
   end
 end

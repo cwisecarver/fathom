@@ -41,8 +41,17 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
     port
   end
 
+  # `{:answer_end, shard}` in the peer's mailbox makes it answer a held `seed_end` (the seeder-died-after-
+  # seed_end test must kill the seeder BEFORE the answer, or the waiter is already cleared and the DOWN
+  # never reaches `seeder_down`). The loop polls with a short recv so it keeps reading frames meanwhile.
   defp serve(sock, test) do
-    case :gen_tcp.recv(sock, 0) do
+    receive do
+      {:answer_end, shard} -> :gen_tcp.send(sock, Protocol.encode_ack(shard, 0))
+    after
+      0 -> :ok
+    end
+
+    case :gen_tcp.recv(sock, 0, 25) do
       {:ok, frame} ->
         case Protocol.decode(frame) do
           {:ok, {:seed_abort, shard}} ->
@@ -50,8 +59,7 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
             :gen_tcp.send(sock, Protocol.encode_reject(shard, :unknown_shard, 0))
 
           {:ok, {:seed_end, shard}} ->
-            send(test, {:peer_got, :seed_end, shard})
-            :gen_tcp.send(sock, Protocol.encode_ack(shard, 0))
+            send(test, {:peer_got, :seed_end, shard, self()})
 
           {:ok, %Push{shard_id: s, offset: o, payload: p}} ->
             :gen_tcp.send(sock, Protocol.encode_ack(s, o + byte_size(p)))
@@ -60,6 +68,9 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
             :ok
         end
 
+        serve(sock, test)
+
+      {:error, :timeout} ->
         serve(sock, test)
 
       {:error, _} ->
@@ -138,7 +149,9 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
 
   # Expert review 2026-12-04 #7: a seeder that dies AFTER `seed_end` (its reply wait timing out while the
   # follower still syncs the seed) used to trigger a `seed_abort` too. The follower answers the end and
-  # every abort, so one waiter got two answers and the second landed on the next push or seed.
+  # every abort, so one waiter got two answers and the second landed on the next push or seed. The peer
+  # HOLDS its answer to the end: the seeder is killed first, so its DOWN reaches `seeder_down` with the
+  # waiter still owned (an immediate answer would clear the waiter and the DOWN would never matter).
   test "a seeder that dies after seed_end does not also send a seed_abort" do
     pid = shipper!(peer!(self()))
     shard = "ended_then_died"
@@ -150,8 +163,10 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
         Process.sleep(:infinity)
       end)
 
-    assert_receive {:peer_got, :seed_end, ^shard}, 2_000
-    Await.until(fn -> MapSet.member?(:sys.get_state(pid).seed_ended, shard) end, "fixture")
+    assert_receive {:peer_got, :seed_end, ^shard, peer}, 2_000
+
+    assert Map.has_key?(:sys.get_state(pid).waiters, shard),
+           "fixture: the waiter must still be owned"
 
     Process.exit(seeder, :kill)
 
@@ -165,7 +180,23 @@ defmodule Fathom.Shard.ReplicationSeederDownTest do
                    "a seeder that had already sent seed_end also triggered a seed_abort: the follower's " <>
                      "second answer lands on the next waiter"
 
-    assert MapSet.new() == :sys.get_state(pid).seed_ended
+    # The follower's one answer to the end clears the parked waiter, and the next push is acked.
+    send(peer, {:answer_end, shard})
+
+    Await.until(
+      fn ->
+        push(pid, shard)
+
+        receive do
+          {:repl_reply, ^pid, {:ack, ^shard, _}} -> true
+          {:repl_reply, ^pid, {:reject, ^shard, :already_in_flight, 0}} -> false
+        after
+          500 -> false
+        end
+      end,
+      "the shard stayed wedged after the seed_end answer",
+      5_000
+    )
   end
 
   test "the abort's answer does not complete a later push's waiter" do

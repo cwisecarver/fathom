@@ -1024,6 +1024,9 @@ defmodule Fathom.Shard.Storage do
     # carrying them further only costs the next opener answers: with the chain never cleared, a replicating
     # fleet's floor lost its spare answer on any shard taken over twice without a successful drop between
     # (a successful drop deletes the lock, which resets the chain; crash storms and S3 brownouts do not).
+    # The review's own prescription (RegressionPanel #1: extend the chain only from an unclean steal or a
+    # DIRTY marker, return [] for a clean one) is the opposite and wrong: in A -> B (dies) -> C (refuses
+    # under quorum, releases CLEAN) -> D it would drop A from D's floor, the exact hole this chain closes.
     marker =
       case lease do
         %{clean_release: true, took_from: [_ | _] = owners} -> Map.put(marker, :took_from, owners)
