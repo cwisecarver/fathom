@@ -18,6 +18,15 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 
 ## [Unreleased]
 
+### Fixed (expert audit 2026-12-04)
+
+- **Availability: the recovery floor's `took_from` chain is no longer carried through every release.** It was copied into each released marker and never cleared, so on a replicating fleet a shard taken over twice without a successful drop between excluded two owners (and its own answer, when it was one of them) and the floor lost its spare answer: one slow peer refused cold opens for the under-quorum window. The chain now survives a release only when the holder released clean; the A -> B (dies) -> C protection is unchanged. A successful drop deletes the lock, which resets the chain, so this bit in crash storms and S3 brownouts, not on ordinary handoffs.
+- **Security: a revoke or rotate no longer lowers a node's cached revocation floor, and lifts above the durable storage floor.** With the directory below it (a Postgres PITR, a reused id re-created low) the bump revoked nothing and the cache write made already-revoked tokens verify again until a restart. `revoke_issued_before` no longer creates a phantom `active` row for a freed id (it skips an id with no directory row and a storage floor).
+- **Stepping back one version at a time (`revert(3, 2)` then `revert(2, 1)`) is refused like `revert(3, 1)`** when it would discard writes made on the version in between; the hourly `revert_stranded` sweep applies the same test instead of queueing reverts that are always refused.
+- **A claimed retained copy stranded by a crash is restored in production** (the reaper's listing dropped `.db.retained.open`), and its one-hour age gate reads the claim's ctime, not the retain-time mtime.
+- **A write-fence re-check now covers DDL and maintenance statements** that wait on a BUSY, not only DML.
+- **Smaller:** a seeder that dies after `seed_end` no longer triggers a second follower answer; the heartbeat nonce is written even when the previous-incarnation recheck raises; an inline migrate-on-touch of a remotely held laggard queues the async job; a tenant fork waits for its lease renewer before releasing.
+
 ### Fixed (expert audit 2026-12-01)
 
 - **Security / availability: a tenant's trigger can no longer run unbounded inside the migration replay.** The replay handle now arms a per-statement deadline (`:replay_statement_timeout_ms`, default 30 min) and a lower-only length limit (`:replay_limit_length`, default 64 MiB; a new DIRECTONLY `fathom_limit_length` in the loadable extension). Disabling triggers on the replay handle is deliberately not done (replay is what reproduces a template trigger's effects on a tenant); see `docs/component-notes.md`.
