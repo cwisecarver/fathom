@@ -917,7 +917,17 @@ defmodule Fathom.Shard.Heartbeat do
     keep =
       for {nonce, verdict} <- verdicts, verdict != :settled, do: nonce
 
-    write_nonces(path, Enum.take(keep, -@max_unjudged) ++ [current])
+    kept = Enum.take(keep, -@max_unjudged)
+
+    if length(keep) > length(kept) do
+      Logger.warning(
+        "previous-incarnation file: dropping #{length(keep) - length(kept)} unjudged nonce(s) " <>
+          "past the cap of #{@max_unjudged} (a boot loop, or a node sharing this data dir): " <>
+          "#{inspect(keep -- kept)}"
+      )
+    end
+
+    write_nonces(path, kept ++ [current])
 
     for {_nonce, {:recheck, prev_owner, exp}} <- verdicts, do: {prev_owner, exp}
   rescue
@@ -960,11 +970,25 @@ defmodule Fathom.Shard.Heartbeat do
   end
 
   # Never raises: it also runs from the Heartbeat's own call handler. A failed write only means the next
-  # boot judges what the file still names.
+  # boot judges what the file still names. Temp + rename (`Storage.atomic_write/2`): two incarnations can
+  # touch this file during a termination grace, and a crash mid-write must not leave it empty or torn
+  # (an empty file reads as "no predecessors", which is the loss this file exists to prevent).
   defp write_nonces(path, nonces) do
     _ = File.mkdir_p(Path.dirname(path))
-    _ = File.write(path, Enum.join(nonces, "\n"))
+
+    case Storage.atomic_write(path, Enum.join(nonces, "\n")) do
+      :ok ->
+        :ok
+
+      {:error, reason} ->
+        Logger.warning("previous-incarnation file write failed: #{inspect(reason)}")
+    end
+
     :ok
+  rescue
+    e ->
+      Logger.warning("previous-incarnation file write failed: #{Exception.message(e)}")
+      :ok
   end
 
   # The scheduled second read of a previous incarnation's still-fresh heartbeat (expert review #16),
