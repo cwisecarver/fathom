@@ -232,6 +232,34 @@ defmodule Fathom.Shard.Storage.CodecTest do
     assert msg =~ "checksum"
   end
 
+  # 2026-12-04 review lead. The frame checksum covers what the compressor RECEIVED, so a binding that drops
+  # input (the a9ce967 class) yields a VALID frame of the truncated input: it decodes cleanly and used to
+  # be uploaded under the MD5 of the full file, to be found only at pull time. The inline proof now counts
+  # the decoded bytes against the plaintext fed in. `:codec_input_hook` hands the compressor less than the
+  # digests saw, which is exactly that failure.
+  for enc <- [:zlib, :zstd] do
+    test "#{enc}: a compressor that was handed less than the plaintext digests saw is refused inline" do
+      src = tmp("dropped_input")
+      File.write!(src, String.duplicate("row data ", 50_000))
+      on_exit(fn -> File.rm(src) end)
+
+      Env.put!(:codec_input_hook, fn chunk -> binary_part(chunk, 0, byte_size(chunk) - 1) end)
+
+      assert {:error, {:decoded_size_mismatch, fed, decoded}} =
+               Codec.compress_to_temp_hashed(src, unquote(enc))
+
+      assert decoded < fed
+
+      leftovers =
+        src
+        |> Path.dirname()
+        |> File.ls!()
+        |> Enum.filter(&String.starts_with?(&1, Path.basename(src) <> ".z."))
+
+      assert leftovers == [], "a refused body left its temp file behind: #{inspect(leftovers)}"
+    end
+  end
+
   test "zstd: frames written before the checksum flag (and with it) both still decode" do
     plain = String.duplicate("old frame ", 20_000)
 

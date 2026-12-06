@@ -141,6 +141,7 @@ defmodule Fathom.Shard.Storage.Codec do
     ctx = compressor(encoding)
     dctx = init(encoding)
     corrupt = Application.get_env(:fathom, :codec_corrupt_hook)
+    input_hook = Application.get_env(:fathom, :codec_input_hook)
 
     try do
       File.open!(tmp, [:write, :raw, :binary], fn out ->
@@ -153,26 +154,38 @@ defmodule Fathom.Shard.Storage.Codec do
         # a third plaintext-sized hash pass (~1 ms/MB of ~4.5) made redundant by the frame checksum
         # (expert review 2026-10-19 #8). This decodes the same bytes that are written, so it needs
         # no second read of the file, and the output is never collected.
-        write = fn piece, {size, h} ->
+        #
+        # THE DECODED LENGTH IS COUNTED AND COMPARED WITH THE PLAINTEXT FED IN (2026-12-04 review lead).
+        # The frame checksum covers what the compressor RECEIVED, not what the plaintext digests above
+        # saw: a binding that drops input (the a9ce967 `{:continue, remainder, out}` class, expert
+        # review 2026-10-08 #15) yields a valid frame of the truncated input, which decodes cleanly and
+        # would be uploaded under the MD5 of the FULL file. The decode-side MD5 that used to catch it was
+        # dropped for cost (2026-10-19 #8); counting the decoded bytes catches the same class for the
+        # price of an integer add per piece, and the bytes themselves stay the frame checksum's job.
+        write = fn piece, {size, h, decoded} ->
           piece = corrupt_piece(corrupt, piece)
           :ok = IO.binwrite(out, piece)
-          decode_piece(dctx, piece)
-          {size + IO.iodata_length(piece), body_hash_update(h, piece)}
+          decoded = decode_piece(dctx, piece, decoded)
+          {size + IO.iodata_length(piece), body_hash_update(h, piece), decoded}
         end
 
         sha = if plain_sha256?, do: :crypto.hash_init(:sha256)
 
-        {plain, sha, body} =
+        {plain, sha, body, fed} =
           Enum.reduce(
             File.stream!(path, @chunk),
-            {:crypto.hash_init(:md5), sha, {0, body_hash_init(body_hash)}},
-            fn chunk, {plain, sha, body} ->
+            {:crypto.hash_init(:md5), sha, {0, body_hash_init(body_hash), 0}, 0},
+            fn chunk, {plain, sha, body, fed} ->
               {:crypto.hash_update(plain, chunk), sha && :crypto.hash_update(sha, chunk),
-               write.(compress_chunk(ctx, chunk), body)}
+               write.(compress_chunk(ctx, input_piece(input_hook, chunk)), body),
+               fed + byte_size(chunk)}
             end
           )
 
-        {size, body_h} = write.(compress_finish(ctx), body)
+        {size, body_h, decoded} = write.(compress_finish(ctx), body)
+
+        if decoded != fed, do: throw({:decode_failed, {:decoded_size_mismatch, fed, decoded}})
+
         plain_hex = Base.encode16(:crypto.hash_final(plain), case: :lower)
         sha_hex = sha && Base.encode16(:crypto.hash_final(sha), case: :lower)
 
@@ -210,12 +223,17 @@ defmodule Fathom.Shard.Storage.Codec do
   defp corrupt_piece(nil, piece), do: piece
   defp corrupt_piece(hook, piece), do: hook.(piece)
 
+  # Test seam (2026-12-04 review lead): what the COMPRESSOR is handed, after the plaintext digests have
+  # seen the real chunk. A hook that drops bytes reproduces a binding that loses input.
+  defp input_piece(nil, chunk), do: chunk
+  defp input_piece(hook, chunk), do: hook.(chunk)
+
   # One compressed piece through the decoder, its output dropped. A body that does not decode (or
   # whose frame checksum fails, raised by the NIF at the end of the frame) is thrown out of the file
   # write, which removes the temp, so nothing is PUT.
-  defp decode_piece(dctx, piece) do
-    case inflate_into(dctx, piece, fn _out, acc -> acc end, :ok) do
-      {:ok, :ok} -> :ok
+  defp decode_piece(dctx, piece, decoded) do
+    case inflate_into(dctx, piece, fn out, acc -> acc + IO.iodata_length(out) end, decoded) do
+      {:ok, total} -> total
       {:error, reason} -> throw({:decode_failed, reason})
     end
   end
