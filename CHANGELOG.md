@@ -25,6 +25,7 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 - **Stepping back one version at a time (`revert(3, 2)` then `revert(2, 1)`) is refused like `revert(3, 1)`** when it would discard writes made on the version in between; the hourly `revert_stranded` sweep applies the same test instead of queueing reverts that are always refused.
 - **A claimed retained copy stranded by a crash is restored in production** (the reaper's listing dropped `.db.retained.open`), and its one-hour age gate reads the claim's ctime, not the retain-time mtime.
 - **A write-fence re-check now covers DDL and maintenance statements** that wait on a BUSY, not only DML.
+- **A follower seed install that fails after its files moved now holds the replica torn** (a failed directory fsync used to leave the previous replica's row over the new seed's files, still rankable by a recovery). **A drop on a nearly full volume with a compressing backend is now refused up front** (the drop's checkpoint route skipped the free-space preflight and failed mid-encode); with encoding off nothing changes.
 - **Smaller:** a seeder that dies after `seed_end` no longer triggers a second follower answer; the heartbeat nonce is written even when the previous-incarnation recheck raises; an inline migrate-on-touch of a remotely held laggard queues the async job; a tenant fork waits for its lease renewer before releasing.
 
 ### Fixed (expert audit 2026-12-01)
