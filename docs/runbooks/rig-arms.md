@@ -300,7 +300,7 @@ refusal), 4 (served within `TAKEOVER_SPARE_SERVE_S`, all 20 rows).
 assertion 0 and each taught something: a read-only poke lets B idle out and release clean; a coordinator that
 wrote nothing since its (stamped) open is clean and deletes its lock; a free-space pin does not fail a drop (the
 checkpoint route calls `Storage.flush` without `Snapshot.flush_space_preflight`, so `snapshot.ex`'s "what EVERY
-route writes" is not true of that route); and a 20-row shard's stored object is 390 bytes (compressed), which a
+route writes" is true only of the other routes; the drop route has no gate on purpose, see its comment); and a 20-row shard's stored object is 390 bytes (compressed), which a
 2 KB/s cap uploads in under a second. Draining a shard with the `:s3_max_single_put` env set to 1 also produces a
 dirty marker; it was probed once and not used.
 

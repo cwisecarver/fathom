@@ -5035,20 +5035,22 @@ defmodule Fathom.Shard do
         else
           # The WAL has just been folded into the database, so the object holds everything through
           # the end of `pre`'s generation — see flush_position/2 for why that is claimed as gen + 1.
-          # The raw upload writes no VACUUM INTO temp, but a compressing backend writes an encoded one
-          # next to the live file; fail fast on that, here and not mid-encode (2026-12-04 follow-up;
-          # `Snapshot.flush_space_preflight/3`'s `:drop_upload` charge, which is 0 with encoding off).
-          with :ok <- Snapshot.flush_space_preflight(state.id, state.path, :drop_upload) do
-            state.id
-            |> Storage.flush(
-              state.path,
-              state.etag,
-              Position.flush_position(state, pre),
-              Position.lineage_arg(state),
-              flush_intent_opts(state.path)
-            )
-            |> guard_pre_touch(FlushInput.from_state(state))
-          end
+          # NO FREE-SPACE PREFLIGHT HERE, ON PURPOSE (2026-12-04 follow-up; `b7a9f9ce` added one and the
+          # next commit removed it). By this point the checkpoint and `quick_check` have run, so a refusal
+          # saves no work, and the gauge it reads can be 120 s old: it could refuse the LAST upload of a
+          # stopping coordinator when the space has since been freed, leaving acked writes local-only (on
+          # ephemeral disk, lost). Without the gate a genuinely full volume fails at the encoder temp's
+          # ENOSPC and takes the same keep-local path. The periodic flush keeps its preflight, where a
+          # refusal is retried and the escalation is worth having.
+          state.id
+          |> Storage.flush(
+            state.path,
+            state.etag,
+            Position.flush_position(state, pre),
+            Position.lineage_arg(state),
+            flush_intent_opts(state.path)
+          )
+          |> guard_pre_touch(FlushInput.from_state(state))
         end
 
       # Integrity failed (expert review 2026-07-14 #4). The checkpoint-then-raw-upload fast path

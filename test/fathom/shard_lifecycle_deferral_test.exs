@@ -293,44 +293,25 @@ defmodule Fathom.ShardLifecycleDeferralTest do
     :ok = ShardExecutor.close(h)
   end
 
-  # 2026-12-04 follow-up (found by a rig arm that pinned the free space and saw a drop upload anyway): the
-  # drop's checkpoint route hands the live `.db` to `Storage.flush` and never reached the preflight, so a
-  # drop on a nearly full volume with a compressing backend failed late, mid-encode. It now charges the
-  # encoder temp alone (no margin, and nothing with encoding off: the FINAL upload must not be refused
-  # for headroom it would not use).
-  test "a drop that cannot hold the encoder temp is refused up front and keeps its local copy",
-       %{shard: shard} do
-    Application.put_env(:fathom, :shard_object_encoding, :zstd)
-    h = dirty_shard(shard)
-    Measurements.pin_data_free_bytes(0)
+  # 2026-12-04 follow-up. The drop's checkpoint route calls `Storage.flush` without the free-space
+  # preflight, DELIBERATELY (see the comment at that call and in `Snapshot`): the gauge can be stale and
+  # this is the final upload of a stopping coordinator. Pinned for both encodings so a later "fix" that
+  # adds the gate back (as `b7a9f9ce` briefly did) fails here.
+  for encoding <- [:none, :zstd] do
+    test "a drop is never refused by the free-space reading (encoding #{encoding})",
+         %{shard: shard} do
+      Application.put_env(:fathom, :shard_object_encoding, unquote(encoding))
+      h = dirty_shard(shard)
+      Measurements.pin_data_free_bytes(0)
 
-    :ok = ShardExecutor.close(h)
-    Shards.drain(shard, 5_000)
+      :ok = ShardExecutor.close(h)
+      assert :ok = Shards.drain(shard, 5_000)
 
-    assert_receive {[:fathom, :shard, :flush, :no_space], _, %{need: need, free: 0},
-                    %{shard_id: ^shard}},
-                   2_000
+      refute_received {[:fathom, :shard, :flush, :no_space], _, _, %{shard_id: ^shard}}
 
-    assert need > 0
-
-    assert {:ok, false} = Shard.Storage.any_shard_object?(shard),
-           "the refused drop uploaded anyway (the preflight never ran on the checkpoint route)"
-
-    assert File.exists?(Shard.db_path(shard)), "the refused drop did not keep the local copy"
-  end
-
-  test "with encoding off a drop is never refused by the free-space reading", %{shard: shard} do
-    Application.put_env(:fathom, :shard_object_encoding, :none)
-    h = dirty_shard(shard)
-    Measurements.pin_data_free_bytes(0)
-
-    :ok = ShardExecutor.close(h)
-    assert :ok = Shards.drain(shard, 5_000)
-
-    refute_received {[:fathom, :shard, :flush, :no_space], _, _, %{shard_id: ^shard}}
-
-    assert {:ok, true} = Shard.Storage.any_shard_object?(shard),
-           "the drop with encoding off did not upload"
+      assert {:ok, true} = Shard.Storage.any_shard_object?(shard),
+             "the drop was refused by the free-space reading and uploaded nothing"
+    end
   end
 
   # CI flake (OTP 28, 2026-11-19 and 2026-12-04). The telemetry poller publishes the REAL free space on a
