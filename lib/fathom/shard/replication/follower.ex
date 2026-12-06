@@ -2398,9 +2398,7 @@ defmodule Fathom.Shard.Replication.Follower do
     # void — invalidated BEFORE the rename, never after.
     with :ok <- invalidate_db_position(name, shard_id),
          :ok <- rm_if_present(wal),
-         :ok <- Fathom.FS.rename(state.db_temp, db),
-         :ok <- Fathom.FS.rename(state.wal_temp, wal),
-         :ok <- sync_seed_dir(db) do
+         :ok <- install_renames(state, db, wal) do
       seeded =
         FollowerLog.seeded(
           state.epoch,
@@ -2433,9 +2431,59 @@ defmodule Fathom.Shard.Replication.Follower do
         # them; whatever was not renamed goes now rather than waiting for the boot reaper.
         rm_seed_temps(state)
         {:error, reason}
+
+      # The renames ran (at least one) and the install then failed: the files are no longer what the
+      # resident row describes. See `install_renames/3`.
+      {:error, reason, :files_changed} ->
+        Logger.error(
+          "replication seed install failed for #{shard_id} after replacing its files: " <>
+            "#{inspect(reason)}; holding the replica as torn until it is re-seeded"
+        )
+
+        tear_after_failed_install(name, shard_id, state)
+        rm_seed_temps(state)
+        {:error, reason}
     end
   rescue
     ArgumentError -> {:error, :follower_stopped}
+  end
+
+  # THE RENAMES AND THE DIRECTORY FSYNC, AS ONE STEP THAT SAYS WHEN THE FILES CHANGED (audit 2026-12-04
+  # lead, review of 1b544b33). A failure here used to skip `put_state`: the `.db` and `-wal` on disk were
+  # the new seed (or half of it) while the resident row and its sidecars still described the PREVIOUS
+  # replica, and `derive/3` only reads the files on first use or after a sweep, so the stale row kept
+  # answering recovery position queries (and ranking the replica) for bytes it no longer held. A failure
+  # before the first rename leaves the files and the row in agreement, so it stays a plain error.
+  defp install_renames(state, db, wal) do
+    with :ok <- Fathom.FS.rename(state.db_temp, db),
+         :ok <- Fathom.FS.rename(state.wal_temp, wal),
+         :ok <- sync_seed_dir(db) do
+      :ok
+    else
+      {:error, reason} -> {:error, reason, :files_changed}
+    end
+  end
+
+  # Hold the replica TORN: unrankable and never counted by a recovery (the same answer an unreadable
+  # replica gets), re-seeded by its next push. Built from the seed that was just placed, so it names the
+  # files that are there, and put through `put_state/3` so the durable marker lands before the row.
+  defp tear_after_failed_install(name, shard_id, state) do
+    seeded =
+      FollowerLog.seeded(
+        state.epoch,
+        state.wal_gen,
+        state.salt1,
+        state.wal_offset,
+        Map.get(state, :lineage, 0)
+      )
+
+    put_state(name, shard_id, %{
+      seeded
+      | torn: true,
+        wal_ordinal: Map.get(state, :wal_ordinal, 0)
+    })
+
+    :ok
   end
 
   @doc false
