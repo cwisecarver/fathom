@@ -89,9 +89,20 @@ defmodule Fathom.Shard.Snapshot do
   # no such temp, so a volume with between one and two shard sizes free used to refuse a flush that
   # would have fit, exactly while it was under pressure. (The page-copy route DOES write a shard-sized
   # temp, so it is in the `:snapshot` charge; the audit's "page-copy needs far less" was wrong.)
-  @spec flush_space_preflight(String.t(), Path.t(), :upload | :snapshot) ::
+  #
+  # A THIRD CHARGE FOR THE DROP'S RAW UPLOAD (2026-12-04 review follow-up). The drop's checkpoint route
+  # (`Shard.checkpoint_then_upload/2`) hands the live `.db` to `Storage.flush`, so it writes no
+  # `VACUUM INTO` temp, and it never called this module: a drop on a nearly full volume with a
+  # compressing backend ran the checkpoint and the integrity scan and then failed late, mid-encode,
+  # while `:upload`'s "what EVERY route writes" was only true of the routes that went through
+  # `snapshot_and_upload/3`. `:drop_upload` is the encoder temp ALONE: no margin, and nothing at all with
+  # encoding off. The margin is deliberately absent. This is the FINAL upload of a stopping coordinator
+  # (on ephemeral disk "keep the local copy" is not recovery), so it must never be refused for headroom
+  # it would not have used.
+  @spec flush_space_preflight(String.t(), Path.t(), :upload | :snapshot | :drop_upload) ::
           :ok | {:error, {:flush_no_space, integer(), integer()}}
-  def flush_space_preflight(id, path, charge \\ :snapshot) when charge in [:upload, :snapshot] do
+  def flush_space_preflight(id, path, charge \\ :snapshot)
+      when charge in [:upload, :snapshot, :drop_upload] do
     with {:ok, free} <- Fathom.Admin.Measurements.data_free_bytes(),
          need = flush_space_need(path, charge),
          true <- free < need do
@@ -116,6 +127,10 @@ defmodule Fathom.Shard.Snapshot do
   # The VACUUM INTO temp (db + wal content) plus the margin. A compressing backend writes a SECOND
   # temp, the encoded body, next to it (`S3.with_body/2`, `Codec.compress_to_temp/2`); at worst it is
   # about the size of the shard, so add the shard's size again (expert review 2026-10-13 #30).
+  defp flush_space_need(path, :drop_upload) do
+    if Fathom.Shard.Storage.Codec.encoding() == :none, do: 0, else: local_db_bytes(path)
+  end
+
   defp flush_space_need(path, charge) do
     snapshot = local_db_bytes(path)
     encoded = if Fathom.Shard.Storage.Codec.encoding() == :none, do: 0, else: snapshot

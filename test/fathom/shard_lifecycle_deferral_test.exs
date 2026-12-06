@@ -293,6 +293,46 @@ defmodule Fathom.ShardLifecycleDeferralTest do
     :ok = ShardExecutor.close(h)
   end
 
+  # 2026-12-04 follow-up (found by a rig arm that pinned the free space and saw a drop upload anyway): the
+  # drop's checkpoint route hands the live `.db` to `Storage.flush` and never reached the preflight, so a
+  # drop on a nearly full volume with a compressing backend failed late, mid-encode. It now charges the
+  # encoder temp alone (no margin, and nothing with encoding off: the FINAL upload must not be refused
+  # for headroom it would not use).
+  test "a drop that cannot hold the encoder temp is refused up front and keeps its local copy",
+       %{shard: shard} do
+    Application.put_env(:fathom, :shard_object_encoding, :zstd)
+    h = dirty_shard(shard)
+    Measurements.pin_data_free_bytes(0)
+
+    :ok = ShardExecutor.close(h)
+    Shards.drain(shard, 5_000)
+
+    assert_receive {[:fathom, :shard, :flush, :no_space], _, %{need: need, free: 0},
+                    %{shard_id: ^shard}},
+                   2_000
+
+    assert need > 0
+
+    assert {:ok, false} = Shard.Storage.any_shard_object?(shard),
+           "the refused drop uploaded anyway (the preflight never ran on the checkpoint route)"
+
+    assert File.exists?(Shard.db_path(shard)), "the refused drop did not keep the local copy"
+  end
+
+  test "with encoding off a drop is never refused by the free-space reading", %{shard: shard} do
+    Application.put_env(:fathom, :shard_object_encoding, :none)
+    h = dirty_shard(shard)
+    Measurements.pin_data_free_bytes(0)
+
+    :ok = ShardExecutor.close(h)
+    assert :ok = Shards.drain(shard, 5_000)
+
+    refute_received {[:fathom, :shard, :flush, :no_space], _, _, %{shard_id: ^shard}}
+
+    assert {:ok, true} = Shard.Storage.any_shard_object?(shard),
+           "the drop with encoding off did not upload"
+  end
+
   # CI flake (OTP 28, 2026-11-19 and 2026-12-04). The telemetry poller publishes the REAL free space on a
   # 10 s timer in the suite too, through the same slot these tests fake. A poll landing between the fake
   # and the flush made the flush succeed, so no `:no_space` event came. Deterministic here: run a real

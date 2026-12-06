@@ -5035,15 +5035,20 @@ defmodule Fathom.Shard do
         else
           # The WAL has just been folded into the database, so the object holds everything through
           # the end of `pre`'s generation — see flush_position/2 for why that is claimed as gen + 1.
-          state.id
-          |> Storage.flush(
-            state.path,
-            state.etag,
-            Position.flush_position(state, pre),
-            Position.lineage_arg(state),
-            flush_intent_opts(state.path)
-          )
-          |> guard_pre_touch(FlushInput.from_state(state))
+          # The raw upload writes no VACUUM INTO temp, but a compressing backend writes an encoded one
+          # next to the live file; fail fast on that, here and not mid-encode (2026-12-04 follow-up;
+          # `Snapshot.flush_space_preflight/3`'s `:drop_upload` charge, which is 0 with encoding off).
+          with :ok <- Snapshot.flush_space_preflight(state.id, state.path, :drop_upload) do
+            state.id
+            |> Storage.flush(
+              state.path,
+              state.etag,
+              Position.flush_position(state, pre),
+              Position.lineage_arg(state),
+              flush_intent_opts(state.path)
+            )
+            |> guard_pre_touch(FlushInput.from_state(state))
+          end
         end
 
       # Integrity failed (expert review 2026-07-14 #4). The checkpoint-then-raw-upload fast path
