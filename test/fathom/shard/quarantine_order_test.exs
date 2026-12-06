@@ -83,6 +83,49 @@ defmodule Fathom.Shard.QuarantineOrderTest do
     end
   end
 
+  # 2026-12-04 review lead. The companions move before the `.db`, so a crash between the two leaves the
+  # `.db` at the live path without its `-wal`, and for the corrupt route the sidecar still names the stored
+  # object: the next open would serve the corrupt, WAL-less file warm. The window is reproduced by failing
+  # the `.db` rename AND the companion rollback (the state a power cut leaves).
+  describe "Integrity.quarantine_corrupt!/3 and the provenance sidecar" do
+    alias Fathom.Shard.Provenance
+
+    test "a quarantine that stops between the companion move and the .db move leaves a :corrupt sidecar" do
+      dir = Path.join(System.tmp_dir!(), "corrupt_sc_#{System.unique_integer([:positive])}")
+      File.mkdir_p!(dir)
+      on_exit(fn -> File.rm_rf(dir) end)
+
+      path = Path.join(dir, "tenant.db")
+      File.write!(path, "DB")
+      File.write!(path <> "-wal", "ACKED-FRAMES")
+      assert :ok = Provenance.write(path, "stored-etag-abc")
+
+      assert {:ok, "stored-etag-abc"} = Provenance.read(path),
+             "fixture: the sidecar names the store"
+
+      _crash =
+        CrashFS.start!(dir,
+          inject:
+            fail_rename_where(fn src ->
+              Path.basename(src) == "tenant.db" or
+                (String.contains?(src, ".corrupt.") and String.ends_with?(src, "-wal"))
+            end)
+        )
+
+      capture_log(fn ->
+        assert {:error, :eio} = Integrity.quarantine_corrupt!(path, "tenant", :boom)
+      end)
+
+      # The crash window: the `.db` is at the live path, its `-wal` is under the quarantine name.
+      assert File.exists?(path)
+      refute File.exists?(path <> "-wal")
+      assert [_] = Path.wildcard(Path.join(dir, "tenant.db.corrupt.*-wal"))
+
+      assert Provenance.read(path) == :corrupt,
+             "the sidecar still names the stored object: the next open would serve the corrupt, WAL-less copy"
+    end
+  end
+
   describe "the coordinator's self-fence quarantine (rename_fenced!/1)" do
     # `shard_durability_test`'s "a self-fence quarantines the dirty local copy": a dirty shard whose
     # lease is stolen self-fences at the next durability flush and renames its local copy aside.

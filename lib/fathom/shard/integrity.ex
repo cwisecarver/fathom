@@ -24,6 +24,7 @@ defmodule Fathom.Shard.Integrity do
   require Logger
 
   alias Fathom.Shard.Connection
+  alias Fathom.Shard.Provenance
   alias Fathom.Shard.Quarantine
 
   # Run `PRAGMA quick_check` on the file at `path`; `:ok` iff SQLite reports the single row "ok".
@@ -246,6 +247,16 @@ defmodule Fathom.Shard.Integrity do
     # it (and the `.db` result discarded), so a crash between the two, or one failed rename, left a
     # WAL-less `.db` or an orphan `-wal` at the live path, where it replays onto a future database of
     # the same name. On failure nothing moved: the corrupt copy stays where it was, loudly.
+    #
+    # THE SIDECAR IS POISONED FIRST (2026-12-04 review lead). The companions still move before the `.db`,
+    # so a crash between the two leaves the `.db` at the live path without its `-wal`. For `.forked` and
+    # `.fenced` the sidecar already disagrees with the store by construction, so the next open
+    # quarantines again; here it still NAMES the stored object (the copy was pulled from it), so the open
+    # would serve the corrupt, WAL-less file warm while the acked frames sit under `<dest>-wal`. A
+    # zero-length sidecar reads `:corrupt` (the safe direction): the next open quarantines the file and
+    # cold-pulls the good object, which is what this quarantine exists to cause. The same holds when the
+    # move fails and rolls back: the copy is corrupt, so it must not be trusted warm.
+    _ = Provenance.invalidate(path)
     result = Quarantine.move_aside(path, dest)
 
     case result do

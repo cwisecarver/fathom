@@ -90,6 +90,16 @@ defmodule Fathom.Shard.Provenance do
   @spec write_no_object(String.t()) :: :ok | {:error, File.posix()}
   def write_no_object(path), do: write(path, @no_object_sentinel)
 
+  @doc """
+  Makes the sidecar read `:corrupt` (zero-length), so the next open quarantines the local copy and pulls
+  the stored object instead of trusting the file. For a quarantine that moves the companions BEFORE the
+  `.db` (`Quarantine.move_aside/2`): a crash between the two moves leaves a WAL-less `.db` at the live
+  path, and a sidecar that still names the stored object would let the next open serve it warm
+  (2026-12-04 review, the `Quarantine` lead). Best effort: a failed write only leaves things as they were.
+  """
+  @spec invalidate(String.t()) :: :ok | {:error, File.posix()}
+  def invalidate(path), do: Fathom.FS.write(sidecar_path(path), "")
+
   # `:ok | {:error, posix}` (expert review 2026-11-07 #28). It always answered `:ok` and logged, so
   # `promote_pull/3` renamed a pulled `.db` into place with a stale or ABSENT sidecar (ENOSPC right
   # after a shard-sized pull is the realistic trigger) and a later warm open read `:corrupt` /
