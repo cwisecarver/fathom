@@ -1217,27 +1217,39 @@ defmodule Fathom.Shard.HeartbeatTest do
     end
   end
 
-  # Expert review 2026-12-01 #21. The previous-incarnation RECHECK is a `send_after` to the Heartbeat
-  # itself, but `clear_previous_incarnation/0` overwrote the nonce file before it ran. A Heartbeat
-  # that crashed inside its first renew interval restarted with `prev == current`, scheduled nothing,
-  # and left the predecessor's fresh heartbeat in place.
-  describe "a crash before the previous-incarnation recheck keeps the recheck alive (2026-12-01 #21)" do
-    test "the predecessor's nonce stays in the file until the recheck has run" do
-      inc_file = Path.join(Path.dirname(Fathom.Shard.db_path("x")), ".incarnation")
-      prev_content = File.read(inc_file)
-      File.mkdir_p!(Path.dirname(inc_file))
-      File.write!(inc_file, "crashnonce77")
-      prev_owner = "#{node()}#crashnonce77"
-      {:ok, _} = Storage.renew_heartbeat(prev_owner, 60_000)
+  # Expert review 2026-12-01 #21, then 2026-12-04 #8 and its second half. The previous-incarnation RECHECK is
+  # a `send_after` to the Heartbeat itself. The nonce file is the SET OF INCARNATIONS NOT YET JUDGED, the
+  # current one last: boot appends the current nonce and keeps every predecessor without a verdict; a
+  # nonce leaves only when the recheck proves its heartbeat dead or gone. A crash or a raise before the
+  # verdict therefore loses neither the predecessor (#21) nor the incarnation that took locks since (#8).
+  #
+  # CHANGED by the 2026-12-04 second half: these tests used to pin ONE nonce in the file ("stays until the
+  # recheck has run", then "is replaced by the current one"), which is the design that dropped one of the
+  # two incarnations whichever way it went.
+  describe "the nonce file keeps every incarnation without a verdict (2026-12-01 #21, 2026-12-04 #8)" do
+    defp inc_file, do: Path.join(Path.dirname(Fathom.Shard.db_path("x")), ".incarnation")
+
+    defp seed_nonce_file!(content, owners) do
+      prev_content = File.read(inc_file())
+      File.mkdir_p!(Path.dirname(inc_file()))
+      File.write!(inc_file(), content)
 
       on_exit(fn ->
-        Storage.clear_heartbeat(prev_owner)
+        for o <- owners, do: Storage.clear_heartbeat(o)
 
         case prev_content do
-          {:ok, c} -> File.write!(inc_file, c)
-          _ -> File.rm(inc_file)
+          {:ok, c} -> File.write!(inc_file(), c)
+          _ -> File.rm(inc_file())
         end
       end)
+    end
+
+    defp nonces, do: inc_file() |> File.read!() |> String.split("\n", trim: true)
+
+    test "boot keeps the predecessor beside the current nonce, and the recheck settles it" do
+      seed_nonce_file!("crashnonce77", ["#{node()}#crashnonce77"])
+      prev_owner = "#{node()}#crashnonce77"
+      {:ok, _} = Storage.renew_heartbeat(prev_owner, 60_000)
 
       :ok = stop_supervised(Fathom.Shard.Heartbeat)
       pid = start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_crash_prev)
@@ -1245,63 +1257,105 @@ defmodule Fathom.Shard.HeartbeatTest do
 
       assert {:ok, %{expires_at_ms: prev_exp}} = Storage.read_heartbeat(prev_owner)
 
-      # The Heartbeat has booted, scheduled its recheck, and NOT yet run it: the file must still name
-      # the predecessor, so a restart in this window re-judges it.
-      assert File.read!(inc_file) == "crashnonce77",
-             "the nonce file was overwritten before the recheck ran, so a crash here loses the recheck"
+      # Booted, recheck scheduled and not yet run: the predecessor is still unjudged, and this
+      # incarnation is already recorded (a crash now loses neither).
+      assert nonces() == ["crashnonce77", Heartbeat.incarnation()]
 
-      # The recheck runs: only now does the file take this incarnation's nonce.
       ref = attach_recheck()
       send(pid, {:clear_previous_incarnation, prev_owner, prev_exp})
       assert_receive {:recheck, ^ref, ^prev_owner, :cleared}, 2_000
-      assert File.read!(inc_file) == Heartbeat.incarnation()
+      assert nonces() == [Heartbeat.incarnation()]
     end
 
-    # Expert review 2026-12-04 #8. The nonce was written at the END of the recheck's try, so a raise in
-    # the store calls (the rescue) skipped it for the incarnation's whole life, and the next boot
-    # judged the older nonce and never this one: the shards this incarnation held stayed `{:held, me}`
-    # for TTL plus the steal margin instead of one renew interval.
-    test "a recheck that raises still leaves this incarnation's nonce in the file" do
-      inc_file = Path.join(Path.dirname(Fathom.Shard.db_path("x")), ".incarnation")
-      prev_content = File.read(inc_file)
-      File.mkdir_p!(Path.dirname(inc_file))
-      File.write!(inc_file, "raisenonce88")
+    test "a recheck that raises leaves the predecessor unjudged and this incarnation recorded" do
+      seed_nonce_file!("raisenonce88", ["#{node()}#raisenonce88"])
       prev_owner = "#{node()}#raisenonce88"
       {:ok, _} = Storage.renew_heartbeat(prev_owner, 60_000)
-
-      on_exit(fn ->
-        Storage.clear_heartbeat(prev_owner)
-
-        case prev_content do
-          {:ok, c} -> File.write!(inc_file, c)
-          _ -> File.rm(inc_file)
-        end
-      end)
 
       :ok = stop_supervised(Fathom.Shard.Heartbeat)
       pid = start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_raise_prev)
       _ = :sys.get_state(pid)
       assert {:ok, %{expires_at_ms: prev_exp}} = Storage.read_heartbeat(prev_owner)
-      assert File.read!(inc_file) == "raisenonce88", "fixture: the recheck is still pending"
+      assert nonces() == ["raisenonce88", Heartbeat.incarnation()]
 
       Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+      test_pid = self()
 
       Env.put!(
         :faulty_before,
-        {:read_heartbeat, fn owner -> if owner == prev_owner, do: raise("store down") end}
+        {:read_heartbeat,
+         fn owner ->
+           if owner == prev_owner do
+             send(test_pid, :raising)
+             raise("store down")
+           end
+         end}
       )
 
       capture_log(fn ->
         send(pid, {:clear_previous_incarnation, prev_owner, prev_exp})
-
-        Await.until(
-          fn -> File.read!(inc_file) != "raisenonce88" end,
-          "the raised recheck never wrote this incarnation's nonce"
-        )
+        assert_receive :raising, 2_000
+        # The task has raised; the Heartbeat answers a call after it, so nothing is mid-flight.
+        _ = :sys.get_state(pid)
       end)
 
-      assert File.read!(inc_file) == Heartbeat.incarnation(),
-             "the raised recheck skipped the nonce write: the next boot would judge the older one"
+      # The raised recheck reached no verdict: the predecessor stays for the next boot to judge,
+      # and the current nonce was never lost (it is in the file from boot).
+      assert nonces() == ["raisenonce88", Heartbeat.incarnation()]
+    end
+
+    # 2026-12-04 second half: a BEAM that dies before the recheck fires. Old design: boot 2 saw one nonce
+    # (the predecessor's, kept for #21) and never the incarnation that took locks in between, so
+    # that incarnation's fresh heartbeat held its locks `{:held, I1}` for TTL + margin.
+    test "a second boot before the recheck judges the predecessor AND the incarnation between" do
+      p0 = "#{node()}#p0nonce"
+      seed_nonce_file!("p0nonce", [p0])
+      {:ok, _} = Storage.renew_heartbeat(p0, 60_000)
+
+      current = Heartbeat.incarnation()
+      i1 = "#{node()}##{current}"
+      i2_nonce = "second#{System.unique_integer([:positive])}"
+      on_exit(fn -> :persistent_term.put({Fathom, :incarnation}, current) end)
+
+      :ok = stop_supervised(Fathom.Shard.Heartbeat)
+      pid = start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_boot_one)
+      _ = :sys.get_state(pid)
+      assert nonces() == ["p0nonce", current]
+
+      # Boot one dies before its recheck ran. Its heartbeat object is fresh, as a crashed BEAM leaves it.
+      :ok = stop_supervised(:heartbeat_boot_one)
+      {:ok, _} = Storage.renew_heartbeat(i1, 60_000)
+      on_exit(fn -> Storage.clear_heartbeat(i1) end)
+
+      :persistent_term.put({Fathom, :incarnation}, i2_nonce)
+      start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_boot_two)
+
+      assert nonces() == ["p0nonce", current, i2_nonce],
+             "boot two dropped an incarnation without judging it"
+    end
+
+    test "nonces whose heartbeat is gone are settled at boot" do
+      seed_nonce_file!(Enum.map_join(1..3, "\n", &"gone#{&1}"), [])
+      :ok = stop_supervised(Fathom.Shard.Heartbeat)
+      start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_gone_prev)
+      assert nonces() == [Heartbeat.incarnation()]
+    end
+
+    # The boot-time half of 2026-12-01 #8 (a store call that raises while the pool is exhausted): the
+    # Heartbeat still boots, no nonce is judged away, and the file stays bounded.
+    test "nonces that cannot be read at boot stay for the next boot, capped at the newest eight" do
+      seed_nonce_file!(Enum.map_join(1..12, "\n", &"old#{&1}"), [])
+      Env.put!(:shard_storage, Fathom.Test.FaultyStorage)
+      Env.put!(:faulty_before, {:read_heartbeat, fn _owner -> raise "pool exhausted" end})
+
+      :ok = stop_supervised(Fathom.Shard.Heartbeat)
+
+      capture_log(fn ->
+        pid = start_supervised!({Heartbeat, ttl_ms: @ttl}, id: :heartbeat_unreadable_prev)
+        _ = :sys.get_state(pid)
+      end)
+
+      assert nonces() == Enum.map(5..12, &"old#{&1}") ++ [Heartbeat.incarnation()]
     end
   end
 end
