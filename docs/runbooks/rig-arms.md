@@ -275,3 +275,36 @@ tail from a follower; A=fathom2 C=fathom3, C opened `:local` because it is a fol
 A fourth run with `CHAIN_REVIVE_A=1` (A=fathom5, C=fathom2) also passed: C opened `:local` on the answers of itself, fathom3 and fathom4; A's own answer was not among the three consumed.
 With `CHAIN_AFTER_TOUCH=1` (chain5: A=fathom2 B=fathom1 C=fathom3; PASS 0-4) and with both `CHAIN_AFTER_TOUCH=1 CHAIN_REVIVE_A=1` (chain6: A=fathom1 B=fathom2 C=fathom3; PASS 0-4): in chain6 the revived A's answer is in C's decision line (`fathom1=nil`) and C opened `:local` on `needed 3` with
 itself, fathom4 and fathom5, so A's nil was received and excluded (counting it would have made 4). The loss itself is still not reproducible on this ring.
+
+### 4b. Does the floor keep its spare answer? `takeover-spare` (review 2026-12-04 #3)
+
+**Question.** After A -> B (serves, drops DIRTY) -> C, does C's recovery still have a spare answer when one
+non-owner peer is silent? Before the fix B's dirty marker carried `took_from [A]` on, so C's lock had `[B, A]`
+and the floor excluded both: with 4 recovery peers, Q=2 (`needed` 3) and C's own answer, the usable answers
+were exactly `needed`, and one silent peer made the open refuse for the 60 s under-quorum window.
+
+```bash
+cd deploy/chaos
+./chaos.sh build && REPLICATION_ENABLED=true ./chaos.sh up
+REPLICATION_ENABLED=true ./chaos.sh takeover-spare [shard]     # SPARE_ROWS=20, SPARE_BW_KBPS=2, TAKEOVER_SPARE_SERVE_S=40
+```
+
+Flow: 20 rows acked and left unflushed; A silent-killed; B steals and serves; B takes one ~500 KB write (seq 1001),
+B's S3 upstream is capped (toxiproxy `bandwidth`) and B is drained: the data PUT outlives the drop-flush budget
+and B releases a DIRTY marker while its small lock requests still complete; A is revived (it answers "I hold
+nothing"); one non-owner peer is silent-killed; C takes the marker. Assertions: 0 (dirty marker), 1 (no
+`took_from` in it), 2 (C's lock has `[B]`), 3 (the decision line names only B, and no "definite answers of the"
+refusal), 4 (served within `TAKEOVER_SPARE_SERVE_S`, all 20 rows).
+
+**Why the lever is a big write plus a bandwidth cap, and not something simpler.** The first five runs failed at
+assertion 0 and each taught something: a read-only poke lets B idle out and release clean; a coordinator that
+wrote nothing since its (stamped) open is clean and deletes its lock; a free-space pin does not fail a drop (the
+checkpoint route calls `Storage.flush` without `Snapshot.flush_space_preflight`, so `snapshot.ex`'s "what EVERY
+route writes" is not true of that route); and a 20-row shard's stored object is 390 bytes (compressed), which a
+2 KB/s cap uploads in under a second. Draining a shard with the `:s3_max_single_put` env set to 1 also produces a
+dirty marker; it was probed once and not used.
+
+Results (2026-12-05, 5 nodes, `clock lags` 0): the fixed image PASSed three times (the last on freshly started containers with `:s3_max_single_put` unset, where B's log shows `flush failed (%Req.TransportError{reason: :timeout}); keeping local copy`, i.e. the throttled PUT timing out and not a size cap; C decided `needed 3` on itself, a
+follower and the revived A, with B excluded and D silent; served in about 1 s). The image built without `1f77fc88`
+FAILs: the marker carries `took_from [A]`, C's lock `[B, A]`, the decision line names both, 20 under-quorum
+refusals, and C served after 61 s. No row was lost either way; this is the availability regression the arm is for.

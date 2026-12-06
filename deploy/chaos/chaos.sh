@@ -107,6 +107,8 @@
 #                                 mid-run (tpcb / oneshot-fleet driver runs only); with TPC_AUTH the cold-auth phase
 #   REPLICATION_ENABLED=true ./chaos.sh takeover-chain [shard]  A -> B (killed right after its steal) -> C on real
 #                                 MinIO: the lock's took_from chain, the recovery floor's exclusions, no acked-row loss
+#   REPLICATION_ENABLED=true ./chaos.sh takeover-spare [shard]  A -> B (serves, drops DIRTY) -> C with one non-owner
+#                                 peer silenced: does the recovery floor keep its spare answer (review 2026-12-04 #3)?
 #   ./chaos.sh rollout [tenants limit timeout_s]  fleet SCHEMA-MIGRATION throughput: seed N tenants
 #                                 at v1, release v2, run the sweep, measure shards/s + the rate/ETA
 #                                 status/0 reports + the per-node split from shard_migrated telemetry
@@ -931,6 +933,171 @@ cmd_takeover_chain() {
   [ "$a_revived" = 1 ] || [ "$revived" = 1 ] || revive "$a"
   [ "$revived" = 1 ] || revive "$b"
   if [ $ok = 1 ]; then echo "RESULT takeover-chain: PASS"; else echo "RESULT takeover-chain: FAIL"; return 1; fi
+}
+
+# takeover-spare <shard>: expert review 2026-12-04 #3 on real MinIO (the arm that discriminates the fix; the
+# `takeover-chain` arm only proves the A -> B (dies) -> C wiring). A holds acked, UNFLUSHED rows and is
+# silent-killed; B steals, serves, then drops DIRTY (its free-space reading is pinned to 0 so the drop's
+# flush refuses `:flush_no_space` and the lock is released as a dirty marker, S3 untouched); A is revived
+# (answers peers "I hold nothing"); one non-owner peer D is silent-killed; C then takes B's marker.
+#
+# Before the fix B's marker carried took_from [A] on, so C's lock had [B, A] and the floor excluded both: with
+# 4 recovery peers, Q=2 (`needed` 3) and C's own answer, 3 usable answers (self, D, E) were exactly `needed`, and
+# silencing D left 2: the open REFUSED for the under-quorum window (60 s). After the fix a dirty marker carries
+# no chain, C's lock has [B], and self + revived A + E meet `needed` with D silent: the open decides at once.
+#
+# Assertions (each prints PASS/FAIL):
+#   0. B's release is a DIRTY marker (released_by == B), i.e. the premise held.
+#   1. the marker carries no took_from.            (pre-fix: [A])
+#   2. after C's takeover the lock has took_from == [B].   (pre-fix: [B, A])
+#   3. C's decision line excludes only B, and C's log has no "definite answers of the" refusal since the takeover.
+#   4. C serves within TAKEOVER_SPARE_SERVE_S (default 40 s, below the 60 s window) and every acked row is on C.
+# Needs REPLICATION_ENABLED=true on `up` AND here. Flush interval stays 300 s (rows unflushed by construction).
+cmd_takeover_spare() {
+  local shard=${1:-spare1} rows=${SPARE_ROWS:-20} serve_s=${TAKEOVER_SPARE_SERVE_S:-40}
+  if [ "${REPLICATION_ENABLED:-}" != "true" ]; then
+    echo "FAIL: REPLICATION_ENABLED is not set on THIS command (and on \`up\`)."; return 1
+  fi
+  if [ "$(rpc fathom1 'IO.puts(Fathom.Shard.Replication.Fleet.replicating?())')" != "true" ]; then
+    echo "FAIL: shipping is off on fathom1 (REPLICATION_ENABLED=true ./chaos.sh up)"; return 1
+  fi
+
+  local i a b c d e n pid="" ok=1
+  seed "$shard"
+  for i in $(seq 1 "$rows"); do
+    sql "$shard" "INSERT INTO kv (tenant, seq) VALUES ('$shard', $i)" >/dev/null ||
+      { echo "FAIL: write $i was not acked"; return 1; }
+  done
+  a=$(cmd_owner "$shard") || { echo "FAIL: no owner found"; return 1; }
+  b=$(other_node "$a")
+  c=""; d=""; e=""
+  for n in "${NODES[@]}"; do
+    [ "$n" = "$a" ] || [ "$n" = "$b" ] && continue
+    if [ -z "$c" ]; then c=$n; elif [ -z "$d" ]; then d=$n; else e=$n; fi
+  done
+  echo "shard=$shard A=$a B=$b C=$c D=$d (silenced) E=$e rows=$rows (acked, unflushed)"
+
+  spare_lock() {
+    compose exec -T minio sh -c \
+      "MC_CONFIG_DIR=/tmp/.mc MC_HOST_local=http://fathom:fathom-secret@localhost:9000 mc cat local/fathom-shards/$shard.lock" \
+      2>/dev/null | tr -d '\r'
+  }
+  local lock0 a_owner
+  lock0=$(spare_lock); a_owner=$(printf '%s' "$lock0" | jq -r '.owner')
+  case "$a_owner" in "$a"#*) ;; *) echo "FAIL: lock owner '$a_owner' is not $a"; return 1 ;; esac
+
+  silent_kill "$a"
+  echo "  silent-killed $a"
+
+  # B takes A's dead lock (the first look starts its TTL+margin watch) and opens, recovering A's tail. The poke
+  # is a WRITE (a no-op UPDATE) and keeps running: the first run of this arm found that a read-only poke let
+  # B's coordinator idle out 1.4 s after its open and release CLEAN (the lock deleted, no chain), and that a
+  # coordinator that wrote nothing since its open is clean at its drop whatever else is true.
+  ( while :; do sql_direct "$b" "$shard" "UPDATE kv SET tenant = tenant WHERE seq = 1" >/dev/null 2>&1; sleep 1; done ) &
+  pid=$!
+  local deadline=$((SECONDS + (TTL_MS + STEAL_MARGIN_MS) / 1000 + 120)) lockb="" ownb served_b=""
+  while (( SECONDS < deadline )); do
+    lockb=$(spare_lock); ownb=$(printf '%s' "$lockb" | jq -r '.owner' 2>/dev/null)
+    case "$ownb" in "$b"#*)
+      served_b=$(sql_direct "$b" "$shard" "SELECT count(*) FROM kv" 2>/dev/null | val)
+      is_num "$served_b" && break ;;
+    esac
+    sleep 1
+  done
+  if ! is_num "$served_b"; then
+    kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+    echo "FAIL: $b never served (owner=${ownb:-?})"; revive "$a"; return 1
+  fi
+  echo "  $b took the lock and serves rows=$served_b"
+
+  # B's drop must fail its flush and release DIRTY, with S3 still answering the small lock requests. Neither a
+  # free-space pin (the drop's checkpoint route calls Storage.flush without the preflight) nor a bandwidth cap on
+  # the 20-row shard works: its stored object is 390 bytes (a zstd-compressed 12 KB db), which a 2 KB/s cap
+  # uploads in under a second (runs 1-5 of this arm). So B first takes one write of ~500 KB of incompressible
+  # text (seq 1001, informational: acked on B, not required to survive an excluded owner), which also makes it
+  # unambiguously dirty; then B's S3 upstream is throttled to ${SPARE_BW_KBPS:-2} KB/s, the data PUT outlives the
+  # drop-flush budget (min(30 s, shutdown/3)), and the drop keeps the local copy and releases a marker
+  # (:drop_flush_timeout) while the ~0.5 KB lock requests still complete.
+  local wrote w2=$((SECONDS + 30))
+  while (( SECONDS < w2 )); do
+    wrote=$(sql_direct "$b" "$shard" "INSERT INTO kv (tenant, seq) VALUES (hex(randomblob(250000)), 1001)" 2>/dev/null | jq -r '.results[0].type // empty' 2>/dev/null)
+    [ "$wrote" = "ok" ] && break
+    sleep 0.5
+  done
+  echo "  big write on $b: ${wrote:-not acked}"
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  curl -sS -X POST "$TOXI/proxies/s3-$b/toxics" -d \
+    "{\"name\":\"spare_bw\",\"type\":\"bandwidth\",\"stream\":\"upstream\",\"attributes\":{\"rate\":${SPARE_BW_KBPS:-2}}}" >/dev/null
+  echo "  $b's S3 upstream throttled to ${SPARE_BW_KBPS:-2} KB/s; draining $shard"
+  echo "  drain: $(rpc "$b" "IO.inspect(Fathom.Shards.drain(\"$shard\", 60000))")"
+  local marker="" mdl=$((SECONDS + 60)) rb
+  while (( SECONDS < mdl )); do
+    marker=$(spare_lock); rb=$(printf '%s' "$marker" | jq -r '.released_by // empty' 2>/dev/null)
+    [ -n "$rb" ] && break
+    sleep 1
+  done
+  curl -sS -X DELETE "$TOXI/proxies/s3-$b/toxics/spare_bw" >/dev/null 2>&1
+  echo "  marker: $marker"
+  local b_owner; b_owner=$(printf '%s' "$lockb" | jq -r '.owner')
+  if [ "$rb" = "$b_owner" ] && [ "$(printf '%s' "$marker" | jq -r '.dirty // false')" = "true" ]; then
+    echo "  PASS 0: $b released a DIRTY marker (released_by == B)"
+  else
+    echo "  FAIL 0: no dirty marker from $b (released_by=${rb:-none}); the premise did not hold"; ok=0
+  fi
+  if [ "$(printf '%s' "$marker" | jq -c '.took_from // null')" = "null" ]; then
+    echo "  PASS 1: the dirty marker carries no took_from"
+  else
+    echo "  FAIL 1: the dirty marker carries took_from = $(printf '%s' "$marker" | jq -c '.took_from')"; ok=0
+  fi
+
+  # A comes back and answers "I hold nothing"; D goes silent. Wait for A to answer rpc before C asks.
+  revive "$a"
+  local w=$((SECONDS + 90))
+  while (( SECONDS < w )); do
+    [ "$(rpc "$a" 'IO.puts(:up)')" = "up" ] && break
+    sleep 2
+  done
+  silent_kill "$d"
+  echo "  revived $a; silent-killed $d; $c takes the marker"
+
+  local t0=$SECONDS served=""
+  while (( SECONDS - t0 < 200 )); do
+    out=$(sql_direct "$c" "$shard" "SELECT count(*) FROM kv" 2>/dev/null | val)
+    if is_num "$out"; then served=$out; break; fi
+    sleep 1
+  done
+  local took=$((SECONDS - t0))
+  [ -n "$served" ] || { echo "  FAIL: $c never served"; revive "$d"; return 1; }
+  echo "  $c serves after ${took} s, rows=$served"
+
+  local lockc tf line refused
+  lockc=$(spare_lock); tf=$(printf '%s' "$lockc" | jq -c '.took_from // null')
+  echo "  lock after: $lockc"
+  if [ "$tf" = "[\"$b_owner\"]" ]; then
+    echo "  PASS 2: $c's lock has took_from == [B]"
+  else
+    echo "  FAIL 2: took_from = $tf (want [$b_owner])"; ok=0
+  fi
+  line=$(compose logs --since "$((took + 30))s" "$c" 2>/dev/null | grep "takeover from" | tail -1)
+  refused=$(compose logs --since "$((took + 30))s" "$c" 2>/dev/null | grep -c "definite answers of the" || true)
+  echo "  C decision line: ${line:-<none>}"
+  echo "  under-quorum refusals on $c since the takeover: $refused"
+  case "$line" in
+    *"takeover from $b_owner recovery"*) [ "${refused:-0}" = 0 ] && echo "  PASS 3: only B excluded, no under-quorum refusal" ||
+        { echo "  FAIL 3: C was refused $refused time(s) although only B was excluded"; ok=0; } ;;
+    *) echo "  FAIL 3: the decision line does not name only B"; ok=0 ;;
+  esac
+  local present
+  present=$(sql_direct "$c" "$shard" "SELECT count(DISTINCT seq) FROM kv WHERE seq <= $rows" | val)
+  echo "  B's own big write (seq 1001) on $c: $(sql_direct "$c" "$shard" "SELECT count(*) FROM kv WHERE seq = 1001" | val) (informational)"
+  if [ "$present" = "$rows" ] && (( took <= serve_s )); then
+    echo "  PASS 4: $c served in ${took} s (<= ${serve_s} s) with all $rows acked rows"
+  else
+    echo "  FAIL 4: served in ${took} s (limit ${serve_s} s), $present of $rows rows present"; ok=0
+  fi
+  echo "  clock lags in the last $((took + 400)) s: $(clock_lags $((took + 400)))"
+  revive "$d"
+  if [ $ok = 1 ]; then echo "RESULT takeover-spare: PASS"; else echo "RESULT takeover-spare: FAIL"; return 1; fi
 }
 
 grep_promote() { # did the survivor promote a replica on open?
@@ -4530,6 +4697,7 @@ case "${1:-}" in
   msacc-poll)  shift; cmd_msacc_poll "$@" ;;
   failover)    shift; cmd_failover "$@" ;;
   takeover-chain) shift; cmd_takeover_chain "$@" ;;
+  takeover-spare) shift; cmd_takeover_spare "$@" ;;
   pause-fence) shift; cmd_pause_fence "$@" ;;
   partition-fence) shift; cmd_partition_fence "$@" ;;
   partition)   shift; cmd_partition "$@" ;;
