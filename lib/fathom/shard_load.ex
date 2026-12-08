@@ -136,7 +136,7 @@ defmodule Fathom.ShardLoad do
   end
 
   # A stored row in the read API's tuple shape, `{shard_id, checkouts, queries, rows_read,
-  # rows_written}` — what `snapshot_tuples/0`'s callers (the Rebalancer.Reporter, the
+  # rows_written}` — what `fold/2`'s callers (the Rebalancer.Reporter, the
   # MetricsCollector) destructure. Each counter is read separately, so a row read concurrently with
   # a sample is not one atomic snapshot; for rates diffed over a window that is immaterial.
   defp to_tuple({shard_id, ref}) do
@@ -170,17 +170,6 @@ defmodule Fathom.ShardLoad do
     @table |> :ets.tab2list() |> Enum.map(&(&1 |> to_tuple() |> to_map()))
   rescue
     ArgumentError -> []
-  end
-
-  # Raw table rows `{shard_id, checkouts, queries, rows_read, rows_written}` for a bulk
-  # reader that materializes its own shape (the Rebalancer.Reporter diffs two snapshots
-  # per window; the map-per-row of snapshot/0 was pure intermediate allocation at high
-  # shard counts — review 2026-07-23 #29). The read API remains the interface — this is
-  # that API in its cheapest form, not an invitation to touch the table directly.
-  @doc false
-  @spec snapshot_tuples() :: [tuple()]
-  def snapshot_tuples do
-    fold([], fn row, acc -> [row | acc] end)
   end
 
   # Folds `fun.(row_tuple, acc)` over every shard's `{shard_id, checkouts, queries, rows_read,

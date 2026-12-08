@@ -2402,49 +2402,12 @@ defmodule Fathom.Shard.Storage do
     :ok
   end
 
-  @doc """
-  Remove orphaned sibling temps of `base` older than `older_than_ms` (expert review
-  round-2 #27): externally-killed downloads/snapshots (`Task.shutdown` brutal_kill,
-  pull timeouts, the follower's `:kill_task`) strand uniquely-named `.dl.*` /
-  `.snap.*` / `.tmp.*` / `.pull*` temps that no fixed-suffix sweeper ever matched —
-  an unbounded disk leak that eats the warm-standby density budget. The age gate
-  keeps any live sibling work (a concurrent pull's fresh temp) safe. `base` may
-  contain wildcards itself (the follower reaps `<cache_dir>/*`). Returns the number
-  reaped.
-  """
-  @spec reap_stale_temps(Path.t(), non_neg_integer()) :: non_neg_integer()
-  def reap_stale_temps(base, older_than_ms) do
-    cutoff = System.system_time(:second) - div(older_than_ms, 1000)
-
-    # `z` is the compressed-upload temp (`Codec.compress_to_temp/1` writes
-    # `<local_path>.z.<n>`) — expert review 2026-08-01 #45. Its own `after File.rm` covers an
-    # exception but not an external kill, and the flush task IS killed externally on the
-    # terminate path. For a periodic flush `local_path` is `<path>.snap.<n>`, so the temp was
-    # already caught by the `snap` glob; for `upload_for_drop/1` it is the LIVE db path, so the
-    # temp is `<path>.z.<n>` and matched nothing here — one shard-sized orphan per killed
-    # drop-flush, forever.
-    # `promote` is the replica-promotion staging temp (`<path>.promote.<n>`, written by both
-    # `Fathom.Shard`'s promote-on-open and `Replication.Promote.stage/3`) — expert review
-    # 2026-08-24 #27, the identical omission to `z` above and for the identical reason. Each site
-    # has an `after` block that removes it, which covers an exception; but `promote_replica/7` runs
-    # INLINE in the coordinator's `handle_continue(:open, …)`, and that process is brutally killed
-    # on `:shard_shutdown_ms` expiry, on `DynamicSupervisor.terminate_child` from `Shards.stop/1`,
-    # and on node death. One full shard-sized orphan (plus its `-wal`/`-shm`) per killed promotion,
-    # on a volume nothing ever swept — it eats the density budget and, via
-    # `Fathom.Admin.Measurements.disk/0`, the free-space floor A2 follower seeding backs off against.
-    for tmp <- Path.wildcard(base <> ".{dl,snap,tmp,pull,z,promote,prepromote}*"),
-        stale_file?(tmp, cutoff),
-        reduce: 0 do
-      acc ->
-        case Fathom.FS.rm(tmp) do
-          :ok -> acc + 1
-          _ -> acc
-        end
-    end
-  end
-
-  # The uniquely-suffixed orphan-temp families `reap_stale_temps/2` globs for. One enumerator so the
-  # reaper's single directory listing (`temp_orphan?/1`) cannot drift from the glob above.
+  # The uniquely-suffixed orphan-temp families the reaper sweeps (`Fathom.Shard.TempReaper`, one directory
+  # listing filtered through `temp_orphan?/1`). Each family was ADDED after it was found leaking: `z` by
+  # expert review 2026-08-01 #45 (the compressed-upload temp, `<path>.z.<n>`, stranded by a killed drop
+  # flush) and `promote` by 2026-08-24 #27 (the replica-promotion staging temp, stranded when the
+  # coordinator is brutally killed during promote-on-open). Both are shard-sized orphans on a volume
+  # nothing else sweeps; `temp_reaper_test.exs` pins every family.
   @temp_orphan_markers [".dl", ".snap", ".tmp", ".pull", ".z", ".promote", ".prepromote"]
 
   @doc false
@@ -2476,12 +2439,11 @@ defmodule Fathom.Shard.Storage do
   @doc """
   Reap a KNOWN, fixed set of sibling temp `paths` older than `older_than_ms` by a
   direct `File.stat`/`File.rm` on each — **no directory scan**. The O(1) counterpart
-  to `reap_stale_temps/2` for the DETERMINISTIC temp names (the coordinator's `.pull`
-  family) a cold open must clear off its hot path (expert review 2026-07-14 #2).
+  to the directory scan `Fathom.Shard.TempReaper` does, for the DETERMINISTIC temp names (the
+  coordinator's `.pull` family) a cold open must clear off its hot path (expert review 2026-07-14 #2).
 
-  `reap_stale_temps/2`'s `Path.wildcard` cannot prefix-optimize a pattern whose
-  filename component holds a `*`, so it full-`readdir`s the (fleet-sized) shard data
-  dir on EVERY open — tens-to-hundreds of ms at 30k–105k shards. The uniquely-suffixed
+  A `Path.wildcard` cannot prefix-optimize a pattern whose filename component holds a `*`, so a
+  per-open reap used to full-`readdir` the (fleet-sized) shard data dir on EVERY open — tens-to-hundreds of ms at 30k–105k shards. The uniquely-suffixed
   orphans (`.dl.*` / `.snap.*` / `.tmp.*`) still need that scan, but it now runs
   amortized in `Fathom.Shard.TempReaper`, not per open. Same age-gate semantics: a path
   younger than the cutoff (possibly a live sibling's fresh temp) is left alone. Returns

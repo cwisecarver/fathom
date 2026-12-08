@@ -165,7 +165,7 @@ defmodule Fathom.ShardLoadTest do
       for i <- 1..7, do: ShardLoad.record_query("f#{i}", 1, 0)
 
       assert ShardLoad.fold(0, fn {_id, _c, queries, _rr, _rw}, acc -> acc + queries end) == 7
-      assert length(ShardLoad.snapshot_tuples()) == 7
+      assert length(ShardLoad.fold([], &[&1 | &2])) == 7
     end
   end
 

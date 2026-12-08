@@ -19,41 +19,6 @@ defmodule Fathom.Shard.StorageAtomicTest do
 
   defp temps(dir), do: Path.wildcard(Path.join(dir, "*.tmp.*"))
 
-  # Expert review round-2 #27: the reaper for temps stranded by external kills.
-  # Stale `.dl.*`/`.snap.*`/`.tmp.*`/`.pull*` siblings go; fresh temps (the age
-  # gate: possibly live work) and real files/sidecars stay.
-  test "reap_stale_temps removes only stale temp siblings", %{dir: dir} do
-    base = Path.join(dir, "shard.db")
-    old = {{2020, 1, 1}, {0, 0, 0}}
-
-    # `.z.*` and `.promote.*` are here because each was ADDED to the glob after being found
-    # leaking: `z` by expert review 2026-08-01 #45 (the compressed-upload temp) and `promote` by
-    # 2026-08-24 #27 (the replica-promotion staging temp, stranded whenever the coordinator is
-    # brutally killed during promote-on-open — its `after File.rm` cannot run then). Both are full
-    # shard-sized orphans on a volume nothing else sweeps, so they belong in the pinned set rather
-    # than being re-discovered a third time.
-    stale = [
-      base <> ".dl.1",
-      base <> ".snap.2",
-      base <> ".tmp.3",
-      base <> ".pull",
-      base <> ".z.4",
-      base <> ".promote.5"
-    ]
-
-    keep = [base, base <> ".etag", base <> "-wal", base <> ".forked.123-4", base <> ".dl.9"]
-
-    for f <- stale ++ keep, do: File.write!(f, "x")
-    # Everything except the fresh .dl.9 (and the keeps' ages don't matter — suffix
-    # is what protects them; age the sidecars too to prove it).
-    for f <- stale ++ (keep -- [base <> ".dl.9"]), do: File.touch!(f, old)
-
-    assert Storage.reap_stale_temps(base, 60_000) == 6
-
-    for f <- stale, do: refute(File.exists?(f), "#{f} must be reaped")
-    for f <- keep, do: assert(File.exists?(f), "#{f} must survive the reap")
-  end
-
   # Expert review 2026-07-14 #2: the O(1) direct-name reaper the cold-open hot path
   # uses instead of the dir-scanning glob (Path.wildcard can't prefix-optimize a
   # `*`-in-filename pattern, so `reap_stale_temps/2` full-readdir'd the fleet-sized

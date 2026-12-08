@@ -371,7 +371,7 @@ defmodule Fathom.Admin.MetricsTest do
 
   # ── expert review 2026-10-17 #1: the per-shard hot-set pass is NOT a per-tick walk ──
 
-  # `:shard_load` is ON in prod, so `ShardLoad.snapshot_tuples/0` is an O(resident shards) copy.
+  # `:shard_load` is ON in prod, so a `ShardLoad.fold/2` walk is O(resident shards).
   # The 1 s tick used to do it every time (and rebuild an N-entry baseline map). It now runs on its
   # own 10 s interval and the ticks in between serve the cached hot list; node_qps comes from the
   # scrape-derived query rate. `hot_walks` counts REAL walks (the seam).

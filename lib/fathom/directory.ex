@@ -817,29 +817,11 @@ defmodule Fathom.Directory do
   end
 
   @doc """
-  Tombstoned ids, NEWEST deletion first, at most `limit` — the DeleteJob re-drive's candidate set
-  (expert review 2026-10-12 #7). `deleted_shard_ids_since/1` has no ORDER BY, and the partial index
-  made it return oldest-first, so past `limit` deletions in the window the same already-purged
-  prefix was checked every hour and the newest (the ones most likely to have leftovers) never.
-  """
-  @spec recently_deleted_shard_ids(DateTime.t(), pos_integer()) :: [String.t()]
-  def recently_deleted_shard_ids(%DateTime{} = since, limit)
-      when is_integer(limit) and limit > 0 do
-    Repo.all(
-      from s in Shard,
-        where: s.status == "deleted" and s.updated_at >= ^since,
-        order_by: [desc: s.updated_at, desc: s.shard_id],
-        limit: ^limit,
-        select: s.shard_id
-    )
-  end
-
-  @doc """
   One page of the tombstone walk, newest deletion first, strictly AFTER `cursor` (a
   `{updated_at, shard_id}` keyset, or `nil` for the first page). Returns `[{shard_id, updated_at}]`
   so the caller can carry the last row forward as the next cursor (expert review 2026-10-13 #8:
-  `recently_deleted_shard_ids/2` re-read the same newest `limit` every hour, so older stuck ids
-  past the `limit`th deletion were never revisited).
+  a plain "newest `limit`" read re-read the same rows every hour, so older stuck ids past the
+  `limit`th deletion were never revisited).
   """
   @spec deleted_page(
           DateTime.t(),
@@ -1131,10 +1113,6 @@ defmodule Fathom.Directory do
 
     count
   end
-
-  @doc "Every directory row — the DR reconcile sweep (#6). Operator tooling, not a hot path."
-  @spec all() :: [Shard.t()]
-  def all, do: Repo.all(Shard)
 
   @doc """
   Aligns a shard's `schema_version` to `version` WITHOUT the cutover side effects (no
@@ -2041,8 +2019,8 @@ defmodule Fathom.Directory do
   @doc """
   Every directory row as a keyset-paginated stream, ordered by `shard_id`.
 
-  `all/0` materializes the whole table; at fleet scale that is hundreds of MB of structs in one
-  process — an OOM, not a slow query (expert review 2026-07-24 #15). Use this for any sweep that
+  Materializing the whole table (a plain `Repo.all(Shard)`) is hundreds of MB of structs in one
+  process at fleet scale: an OOM, not a slow query (expert review 2026-07-24 #15). Use this for any sweep that
   walks the directory. Served by `shards_shard_id_index`, so each page is a bounded index read and
   peak memory is `O(page_size)` rather than `O(fleet)`.
 

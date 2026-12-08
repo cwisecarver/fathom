@@ -75,14 +75,6 @@ defmodule Fathom.Admin.Durability do
           firing?: boolean()
         }
 
-  @type follower :: %{
-          node_key: String.t(),
-          host: String.t(),
-          port: :inet.port_number(),
-          connected?: boolean(),
-          alive?: boolean() | :unknown
-        }
-
   @type counters :: %{optional(term()) => number()}
 
   @doc false

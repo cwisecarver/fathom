@@ -331,7 +331,7 @@ defmodule Fathom.BenchTest do
     us = Fathom.Bench.observability_tick_us(tick_rows: 2_000, trials: 2)
     # observability_tick_us/1 is typed float(); an is_float/1 check here is a compile warning.
     assert us > 0
-    assert Fathom.ShardLoad.snapshot_tuples() == []
+    assert Fathom.ShardLoad.fold([], &[&1 | &2]) == []
     assert Fathom.Admin.FlushWatermark.size() == 0
   end
 

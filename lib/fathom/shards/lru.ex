@@ -22,14 +22,15 @@ defmodule Fathom.Shards.Lru do
   multi-hundred-KB allocation at 30k open shards) on **every** at-capacity
   admission, which is a dense node's designed steady state, exactly when the node
   is saturated. `lru_order/1` now walks the ordered table from the cold end and
-  stops after `limit` validated candidates — O(probes), not O(N log N). A `touch`
+  stops after `limit` validated candidates — O(probes), not O(N log N). A re-stamp
   replaces the shard's previous order key (so the order table stays ~one key per
-  shard); a concurrent-touch race can leave an occasional stale key, which the
+  shard); a concurrent re-stamp race can leave an occasional stale key, which the
   walk detects (stamp ≠ the set's current stamp) and deletes lazily.
 
-  `touch/1` is a **no-op unless eviction is actually reachable** (a finite
-  `:max_open_shards` and `:evict_idle_at_capacity` on), so with the cap disabled
-  the hot path pays nothing.
+  Recency is written ONLY by `record_conns/2`, on the coordinator's 0 <-> 1 connection edges. It is a
+  **no-op unless eviction is actually reachable** (a finite `:max_open_shards` and
+  `:evict_idle_at_capacity` on), so with the cap disabled the hot path pays nothing. (A separate
+  per-checkout `touch/1` was removed 2026-12-07: nothing in `lib` called it.)
   """
   use GenServer
 
@@ -57,7 +58,7 @@ defmodule Fathom.Shards.Lru do
   # rows here are released only from `Fathom.Shard.terminate/2` — see `ghost?/1`.
   @registry Fathom.ShardRegistry
 
-  # How stale a recency stamp may be before touch/1 rewrites it (native units). 1s is far finer
+  # How stale a recency stamp may be before `record_conns/2` rewrites it (native units). 1s is far finer
   # than any eviction decision needs — the cold end of the LRU is separated by minutes — while
   # collapsing a shard doing 1000 checkouts/s from ~4000 ETS ops/s to ~1000 cheap lookups.
   @stamp_granularity System.convert_time_unit(1, :second, :native)
@@ -70,58 +71,6 @@ defmodule Fathom.Shards.Lru do
   def enabled? do
     is_integer(Application.get_env(:fathom, :max_open_shards, :infinity)) and
       Application.get_env(:fathom, :evict_idle_at_capacity, true) == true
-  end
-
-  @doc """
-  Record that `shard_id` was just used. Lock-free, last-writer-wins (two concurrent
-  checkouts of one shard both stamp a fresh time — either is "recent"). Skipped when
-  eviction can't fire, so the default-cap-disabled hot path pays nothing.
-  """
-  @spec touch(String.t()) :: :ok
-  def touch(shard_id) do
-    if enabled?() do
-      stamp = System.monotonic_time()
-
-      # Replace the previous order key so the order table stays ~one key per shard rather than
-      # growing per checkout. Two concurrent touches of one shard can each delete the same old
-      # key and insert their own — the loser's key goes stale and the probe walk cleans it.
-      #
-      # COARSENED (expert review 2026-07-24 #24): re-stamp only when the existing stamp is older
-      # than @stamp_granularity. The write side used to run 4 ETS ops on EVERY checkout — and three
-      # of them hit @order_table, an :ordered_set with write_concurrency, which on OTP 25+ selects
-      # the contention-adapting CA tree, so a delete+insert pair rewrote a CA-tree key per checkout
-      # at exactly the rate this architecture is optimized for. (The 2026-07-23 audit's #14 fixed
-      # the READ side, the at-capacity probe; this is the write side.)
-      #
-      # Safe because recency is explicitly a HINT — see the moduledoc: `record_conns/2` is
-      # best-effort and `evict/2` remains the atomic evict-if-idle arbiter, re-checking idleness
-      # under the coordinator. So a stamp up to one granularity window stale can at worst pick a
-      # slightly-less-cold victim, which costs one cold re-open of a bottomless-backed idle shard.
-      # It can never evict a busy shard.
-      case :ets.lookup(@table, shard_id) do
-        [{^shard_id, prev}] when stamp - prev < @stamp_granularity ->
-          :ok
-
-        # A BUSY shard has no order key by design (see `record_conns/2`); its release re-inserts
-        # one. Re-keying it here would put it straight back in front of the eviction walk.
-        [{^shard_id, prev}] ->
-          unless busy?(shard_id) do
-            :ets.delete(@order_table, {prev, shard_id})
-            write_stamp(shard_id, stamp)
-          end
-
-          :ok
-
-        _ ->
-          write_stamp(shard_id, stamp)
-      end
-    end
-
-    :ok
-  rescue
-    # The tables only exist once this process has started; a checkout during boot
-    # (or in a test that didn't start it) must not crash the open path.
-    ArgumentError -> :ok
   end
 
   defp write_stamp(shard_id, stamp) do
@@ -157,7 +106,7 @@ defmodule Fathom.Shards.Lru do
       else
         stamp = System.monotonic_time()
 
-        # COARSENED like `touch/1` (expert review 2026-10-19 #5). A fresh `System.monotonic_time`
+        # COARSENED (expert review 2026-10-19 #5). A fresh `System.monotonic_time`
         # key is by construction the RIGHT-MOST slot of the ordered_set, so every coordinator's
         # release edge wrote the same CA-tree slot: a delete + insert pair measured 0.16 us with one
         # writer and 218 us/op at 18 concurrent writers (dev host), and pinned checkout+checkin
@@ -173,7 +122,7 @@ defmodule Fathom.Shards.Lru do
         # but it leaves busy shards in the walk, which is exactly what #29 removed. That trade is a
         # design decision (expert review 2026-10-19 #5, parked), not a free win.
         #
-        # Safe for the same reason touch/1's coarsening is: recency is a HINT and `evict/2` is the
+        # Safe because recency is a HINT and `evict/2` is the
         # arbiter. A stamp up to one window stale can only pick a slightly-less-cold idle victim,
         # whose cost is one cold re-open of a bottomless-backed shard; it can never evict a busy
         # one. A stream held longer than the window still re-stamps at its release.
@@ -210,7 +159,7 @@ defmodule Fathom.Shards.Lru do
   @doc "Drop a shard's rows (called from the coordinator's terminate)."
   @spec forget(String.t()) :: :ok
   def forget(shard_id) do
-    # Drop the current order key too (a touch racing this forget can leave a stray —
+    # Drop the current order key too (a re-stamp racing this forget can leave a stray —
     # the probe walk cleans it lazily).
     case :ets.lookup(@table, shard_id) do
       [{^shard_id, stamp}] -> :ets.delete(@order_table, {stamp, shard_id})
@@ -267,7 +216,7 @@ defmodule Fathom.Shards.Lru do
             collect_idle(next, limit, acc, live?)
 
           # Busy shards normally have no key (`record_conns/2` removes it); one can appear via the
-          # 0 -> 1 race with a concurrent `touch/1`. Drop it (the release edge re-inserts) so each
+          # 0 -> 1 race with a concurrent release. Drop it (the release edge re-inserts) so each
           # such key is visited at most once.
           busy?(id) ->
             :ets.delete(@order_table, key)
@@ -318,7 +267,7 @@ defmodule Fathom.Shards.Lru do
 
   @doc """
   Whether `shard_id`'s recency stamp is younger than `ms` (expert review 2026-10-21 rv6 F10). Stamps
-  are coarsened to one second (`touch/1`), so this reads "used within about `ms` + 1 s". False for a
+  are coarsened to one second, so this reads "used within about `ms` + 1 s". False for a
   shard with no stamp.
   """
   @spec touched_within?(String.t(), non_neg_integer()) :: boolean()

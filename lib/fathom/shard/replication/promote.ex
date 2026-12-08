@@ -7,26 +7,39 @@ defmodule Fathom.Shard.Replication.Promote do
   one is the piece that makes those bytes worth having, because a replica holds writes the S3
   object does not, and until they can be served they are just a copy nobody reads.
 
-  ## Nothing calls this automatically, and that is deliberate
+  ## Who calls what
 
-  Fathom already has failover: the LB remaps the subdomain and a survivor cold-opens the shard from
-  S3, stealing the lease. That path is untouched and still correct — it just recovers to the last
-  flush, which is the ~300 s RPO A2 exists to close.
+  Production reaches promotion through `Fathom.Shard.PromoteOnOpen`, from the coordinator's cold open
+  after a takeover. It uses three entry points of this module:
 
-  Wiring promotion into `Fathom.Shard`'s cold open is the actual payoff and is deliberately a
-  separate change, because the seam there does not fit. `warm_or_cold_pull/2` validates a local copy
-  by proving it **equals** the stored object (`If-None-Match` → 304). A replica is deliberately
-  **fresher** than S3, so it fails that test by construction and needs a different provenance story
-  — the one below. That code is also where AGENTS.md records repeated lock-leak bugs, so it gets its
-  own review rather than riding along with this.
+    * `fresher?/2` — the pure decision: is the replica strictly ahead of the stored object.
+      `Recovery.choose/3` ranks peer offers with the same function.
+    * `stage/4` — fences the replica, copies its `.db` and `-wal` as one consistent pair, then
+      checkpoints and verifies the copy. The lease is taken by the caller, not here.
+    * `frames_match/5` — the frame cross-check `stage/4` runs against the extent the follower claims.
+
+  `promote/2` is the older one-call path that does ALL of it itself (takes the lease, stages, installs,
+  publishes). Nothing in `lib`, `deploy`, `scripts` or the mix tasks calls it today; only its own
+  tests do. It is kept pending a decision to wire it to an operator command or delete it
+  (2026-12-07 dead-code review #20).
+
+  Fathom's other failover path is unchanged: the LB remaps the subdomain and a survivor cold-opens the
+  shard from S3, stealing the lease. That recovers to the last flush, which is the ~300 s RPO A2 exists
+  to close, and it is what happens whenever `fresher?/2` answers false.
+
+  ## Why a replica needs a different provenance story
+
+  `warm_or_cold_pull/2` validates a local copy by proving it **equals** the stored object
+  (`If-None-Match` → 304). A replica is deliberately **fresher** than S3, so it fails that test by
+  construction; `PromoteOnOpen` installs it under a fresh provenance instead (below).
 
   ## The fence is the lease, and nothing else
 
-  Promotion acquires the shard's lease, which bumps the epoch. From that moment the old primary's
-  pushes carry a **lower** epoch and every follower refuses them with `:stale_epoch` — a branch
-  `FollowerLog.decide/2` already implements and already tests. No new stop-the-old-writer mechanism
-  is invented here, and none should be: the lease is the fencing token fathom already trusts
-  everywhere else.
+  Promotion happens under the shard's lease, which bumps the epoch. From that moment the old
+  primary's pushes carry a **lower** epoch and every follower refuses them with `:stale_epoch` — a
+  branch `FollowerLog.decide/2` already implements and already tests. No new stop-the-old-writer
+  mechanism is invented here, and none should be: the lease is the fencing token fathom already
+  trusts everywhere else.
 
   If the lease cannot be taken because a live node holds it, promotion **refuses**. Two primaries
   for one shard is the one outcome worse than a stale one.

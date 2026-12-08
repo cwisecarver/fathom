@@ -158,61 +158,6 @@ defmodule Fathom.Audit20260801SmallFixesTest do
     end
   end
 
-  describe "#45 — compressed-upload temps were outside every reaper glob" do
-    test "a .z temp beside the live db is reaped" do
-      dir = Path.join(System.tmp_dir!(), "reap_#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-      on_exit(fn -> File.rm_rf!(dir) end)
-
-      base = Path.join(dir, "shard.db")
-      File.write!(base, "live")
-
-      # The drop-flush compresses the LIVE path, so the temp is `<path>.z.<n>` — matching
-      # neither the `{dl,snap,tmp,pull}` glob nor the fixed `.pull` family. One shard-sized
-      # orphan per externally-killed drop-flush, forever.
-      z = base <> ".z.12345"
-      File.write!(z, "compressed")
-      old = System.os_time(:second) - 3600
-      File.touch!(z, old)
-
-      assert Storage.reap_stale_temps(base, 60_000) >= 1
-      refute File.exists?(z), "the .z temp was not reaped"
-      assert File.exists?(base), "the reaper must never touch the live db"
-    end
-
-    test "the existing temp families are still reaped" do
-      dir = Path.join(System.tmp_dir!(), "reap2_#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-      on_exit(fn -> File.rm_rf!(dir) end)
-
-      base = Path.join(dir, "shard.db")
-      old = System.os_time(:second) - 3600
-
-      temps = for s <- ~w(dl snap tmp pull z), do: base <> ".#{s}.9"
-
-      for t <- temps do
-        File.write!(t, "x")
-        File.touch!(t, old)
-      end
-
-      assert Storage.reap_stale_temps(base, 60_000) == length(temps)
-      for t <- temps, do: refute(File.exists?(t))
-    end
-
-    test "a FRESH temp is left alone — a live sibling may be writing it" do
-      dir = Path.join(System.tmp_dir!(), "reap3_#{System.unique_integer([:positive])}")
-      File.mkdir_p!(dir)
-      on_exit(fn -> File.rm_rf!(dir) end)
-
-      base = Path.join(dir, "shard.db")
-      z = base <> ".z.1"
-      File.write!(z, "in flight")
-
-      assert Storage.reap_stale_temps(base, 60_000) == 0
-      assert File.exists?(z)
-    end
-  end
-
   describe "#47 — QueryConsole must validate the shard id itself" do
     test "an invalid shard id is refused at the boundary, not spliced into a Host header" do
       # run/3 is a public, documented API that splices shard_id into a `Host` header and into

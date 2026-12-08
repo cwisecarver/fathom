@@ -393,11 +393,6 @@ defmodule FathomWeb.Router do
   # The Hrana (libSQL) endpoint is served by Filo on its own listener (see
   # Fathom.Application.hrana_listener/0), not through this router.
 
-  # Other scopes may use custom stacks.
-  # scope "/api", FathomWeb do
-  #   pipe_through :api
-  # end
-
   # Enable LiveDashboard in development
   if Application.compile_env(:fathom, :dev_routes) do
     # If you want to use the LiveDashboard in production, you should put

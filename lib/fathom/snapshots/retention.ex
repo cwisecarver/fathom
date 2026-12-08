@@ -27,9 +27,6 @@ defmodule Fathom.Snapshots.Retention do
   clock, so a fleet that was down for a week does not lose its history to the gap.
   """
 
-  @typedoc "A snapshot id paired with the UTC timestamp parsed out of it."
-  @type dated :: {String.t(), DateTime.t()}
-
   @typedoc "How many snapshots to keep per granularity."
   @type policy :: %{
           optional(:hourly) => non_neg_integer(),

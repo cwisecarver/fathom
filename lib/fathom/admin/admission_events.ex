@@ -24,13 +24,6 @@ defmodule Fathom.Admin.AdmissionEvents do
     :ok
   end
 
-  @doc "Detach the handler."
-  @spec detach() :: :ok
-  def detach do
-    _ = :telemetry.detach(@handler_id)
-    :ok
-  end
-
   @doc false
   @spec handle_event([atom()], map(), map(), term()) :: :ok
   def handle_event([:fathom, :shards, kind], _measurements, meta, _config) do

@@ -48,6 +48,12 @@ defmodule Fathom.Shards.LruEvictionTest do
 
   defp uniq, do: "lru_#{System.unique_integer([:positive])}"
 
+  # Stamp `id`'s recency the way production does: the coordinator's release edge (`record_conns(_, 0)`)
+  # is the ONLY writer of a shard's recency stamp. These tests used a separate `Lru.touch/1` until it
+  # was removed as test-only dead code (2026-12-07 dead-code review #5); it re-stamped through a path
+  # production no longer runs, with a different release-edge shape than the real one.
+  defp stamp(id), do: Lru.record_conns(id, 0)
+
   # The Lru is keyed by shard id, and `open_idle/1` hands back a pid. Read the id back out of the
   # registry rather than threading it through, so the helpers above stay unchanged.
   defp shard_id_of(pid) do
@@ -118,7 +124,7 @@ defmodule Fathom.Shards.LruEvictionTest do
     test "ghosts at the cold end do not consume the bounded probe" do
       # 20 > the caller's 16-probe budget, all colder than the real shard opened after them.
       ghosts = for _ <- 1..20, do: uniq()
-      for g <- ghosts, do: Lru.touch(g)
+      for g <- ghosts, do: stamp(g)
 
       # PRECONDITION: they really are in the table, and really have no coordinator. A fixture that
       # failed to record them would make this test pass while reaching nothing.
@@ -141,10 +147,10 @@ defmodule Fathom.Shards.LruEvictionTest do
       # RECORDED FIRST, so they are genuinely COLDER than the real shards — which is where a real
       # ghost sits, because its stamp never advances again. Recording them afterwards would put
       # them behind the idle shard in the walk, and the test would pass without the wall ever
-      # being in front of anything. (Re-touching the idle shard to reorder does not work: `touch/1`
+      # being in front of anything. (Re-stamping the idle shard to reorder does not work: a release
       # is a no-op inside the 1 s granularity window, so it would silently change nothing.)
       ghosts = for _ <- 1..20, do: uniq()
-      for g <- ghosts, do: Lru.touch(g)
+      for g <- ghosts, do: stamp(g)
 
       idle = open_idle(uniq())
       _busy = open_held(uniq())
@@ -235,7 +241,7 @@ defmodule Fathom.Shards.LruEvictionTest do
     test "forget removes a row; lru_order is bounded by the limit" do
       Env.put!(:max_open_shards, 100)
       Lru.reset()
-      for i <- 1..5, do: Lru.touch("t#{i}")
+      for i <- 1..5, do: stamp("t#{i}")
 
       assert length(Lru.lru_order(3, all_live())) == 3
       assert length(Lru.lru_order(100, all_live())) == 5
@@ -247,15 +253,15 @@ defmodule Fathom.Shards.LruEvictionTest do
 
     # Review 2026-07-23 #14: lru_order was tab2list |> sort — O(N log N) + a full-table copy
     # into the admitting stream's heap on EVERY at-capacity admission. The ordered-walk
-    # replacement requires touch to REPLACE its previous order key, or the order table would
+    # replacement requires a re-stamp to REPLACE its previous order key, or the order table would
     # grow per checkout instead of per shard. Pre-fix (insert-only order keys) the size
     # assertion fails at 53.
     test "repeated touches keep one order key per shard; walk order is stamp order (#14)" do
       Env.put!(:max_open_shards, 100)
       Lru.reset()
 
-      for _ <- 1..50, do: Lru.touch("hot")
-      for i <- 1..3, do: Lru.touch("s#{i}")
+      for _ <- 1..50, do: stamp("hot")
+      for i <- 1..3, do: stamp("s#{i}")
 
       # "hot" was touched last before s1..s3, so it is the coldest; s1..s3 follow in order.
       assert Lru.lru_order(10, all_live()) == ["hot", "s1", "s2", "s3"]
@@ -275,10 +281,10 @@ defmodule Fathom.Shards.LruEvictionTest do
       Env.put!(:max_open_shards, 100)
       Lru.reset()
 
-      Lru.touch("warm")
+      stamp("warm")
       [{"warm", first}] = :ets.lookup(Fathom.Shards.Lru, "warm")
 
-      for _ <- 1..200, do: Lru.touch("warm")
+      for _ <- 1..200, do: stamp("warm")
 
       assert [{"warm", ^first}] = :ets.lookup(Fathom.Shards.Lru, "warm"),
              "a touch inside the window must not re-stamp — that is the CA-tree rewrite being " <>
@@ -288,7 +294,7 @@ defmodule Fathom.Shards.LruEvictionTest do
              "and the order table must still hold exactly one key for the shard"
 
       # Recency is still tracked across the window: a shard touched later sorts later.
-      Lru.touch("later")
+      stamp("later")
       assert Lru.lru_order(10, all_live()) == ["warm", "later"]
     end
 
@@ -340,10 +346,10 @@ defmodule Fathom.Shards.LruEvictionTest do
       assert :ets.info(Fathom.Shards.Lru.Order, :size) == 2
     end
 
-    test "touch is a no-op when eviction is unreachable (no finite cap)" do
+    test "stamping is a no-op when eviction is unreachable (no finite cap)" do
       Env.put!(:max_open_shards, :infinity)
       Lru.reset()
-      Lru.touch("ghost")
+      stamp("ghost")
       assert Lru.lru_order(10, all_live()) == []
       refute Lru.enabled?()
     end
@@ -358,12 +364,11 @@ defmodule Fathom.Shards.LruEvictionTest do
       # 20 BUSY shards are the coldest (touched first); one IDLE shard is the warmest.
       for i <- 1..20 do
         id = "busy#{i}"
-        Lru.touch(id)
+        stamp(id)
         Lru.record_conns(id, 1)
       end
 
-      Lru.touch("idle")
-      Lru.record_conns("idle", 0)
+      stamp("idle")
 
       # Pre-#14, lru_order(2) returned the 2 coldest (both busy) and the idle was hidden past the
       # window. Now the busy front is filtered out, so even a tight probe reaches the idle tail.
@@ -382,15 +387,14 @@ defmodule Fathom.Shards.LruEvictionTest do
 
       for i <- 1..20_000 do
         id = "busy#{i}"
-        Lru.touch(id)
+        stamp(id)
         Lru.record_conns(id, 1)
       end
 
       idle = for i <- 1..16, do: "idle#{i}"
 
       for id <- idle do
-        Lru.touch(id)
-        Lru.record_conns(id, 0)
+        stamp(id)
       end
 
       visits = :counters.new(1, [])
@@ -414,8 +418,7 @@ defmodule Fathom.Shards.LruEvictionTest do
       Lru.record_conns("busy1", 0)
       assert List.last(Lru.lru_order(100, all_live())) == "busy1"
 
-      # A touch of a still-busy shard must not put it back in the order table.
-      Lru.touch("busy2")
+      # A shard still BUSY never re-enters the order table.
       refute "busy2" in Lru.lru_order(100, all_live())
     end
   end

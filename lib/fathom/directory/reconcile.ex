@@ -64,7 +64,7 @@ defmodule Fathom.Directory.Reconcile do
     # needs to raise (`--concurrency N`). Keep it under the HTTP pool.
     concurrency = max(Keyword.get(opts, :concurrency) || @default_concurrency, 1)
 
-    # Stream, don't materialize (expert review 2026-07-24 #15). `Directory.all/0` loaded EVERY row
+    # Stream, don't materialize (expert review 2026-07-24 #15). a materializing read of the whole table loaded EVERY row
     # as a struct and `:limit` was then applied in Elixir — so `--limit 100` still pulled the whole
     # table, and at fleet scale that is hundreds of MB in one process: an OOM, not a slow query.
     # This is the documented DR-completion step ("run it with --fix after a Postgres restore, before

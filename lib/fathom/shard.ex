@@ -563,8 +563,8 @@ defmodule Fathom.Shard do
     Storage.ensure_dir(Path.dirname(path))
 
     # Clear THIS shard's DETERMINISTIC orphaned pull temps by direct name — O(1), no
-    # directory scan (expert review 2026-07-14 #2). The old `Storage.reap_stale_temps/2`
-    # here globbed `<base>.{dl,snap,tmp,pull}*`, and `Path.wildcard` can't prefix-optimize
+    # directory scan (expert review 2026-07-14 #2). The old per-open `Storage.reap_stale_temps/2` (since
+    # removed) globbed `<base>.{dl,snap,tmp,pull}*`, and `Path.wildcard` can't prefix-optimize
     # a `*`-in-filename pattern, so it full-`readdir`d the fleet-sized shard data dir on
     # EVERY open — tens-to-hundreds of ms at 30k–105k shards, re-paid on every idle
     # re-open. A stale `.pull` would otherwise be adopted by promote_pull/3 as this
@@ -1269,8 +1269,8 @@ defmodule Fathom.Shard do
       # always checked out right after it starts." That breaks if the caller dies between
       # Shards.ensure/1 returning {:ok, pid} and Shard.checkout/1 (a Filo stream killed on client
       # disconnect during a slow cold-open, or an {:already_started, pid} race): the coordinator
-      # then holds a lease + fds with ZERO connections, zero timers and no LRU row (Lru.touch fires
-      # only on checkout/release) — permanently pinned, unstealable in heartbeat mode, reclaimed
+      # then holds a lease + fds with ZERO connections, zero timers and no LRU row (the LRU is
+      # stamped only on the connection edges) — permanently pinned, unstealable in heartbeat mode, reclaimed
       # only at node shutdown, and eroding :max_open_shards with each leak. Arming here with
       # idle_since set closes it: a :checkout clears idle_since so the timer no-ops (the normal
       # release path re-arms it via schedule_idle), and if no checkout ever arrives the coordinator
@@ -3656,8 +3656,8 @@ defmodule Fathom.Shard do
     # should not read as the LRU-coldest, and its lowered count lets the eviction probe consider it.
     # The count only on the 1 -> 0 EDGE, the one change `Lru.busy?/1` can observe (perf review 2026-10-01 #34).
     #
-    # No `Lru.touch/1` after it any more (expert review 2026-10-19 #5): on the edge,
-    # `record_conns(_, 0)` has just stamped the shard, so the touch was a redundant lookup; on a
+    # No separate `Lru.touch/1` after it (expert review 2026-10-19 #5; the function itself was removed
+    # 2026-12-07): on the edge, `record_conns(_, 0)` has just stamped the shard, so the touch was a redundant lookup; on a
     # release that leaves the shard BUSY it could only no-op (busy) or, on a shard never yet stamped,
     # insert an order key for a busy shard that the eviction walk then had to delete.
     if map_size(conns) == 0, do: Fathom.Shards.Lru.record_conns(state.id, 0)

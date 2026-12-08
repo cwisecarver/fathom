@@ -67,15 +67,6 @@ defmodule Fathom.Shard.Replication.QuorumFence do
     ArgumentError -> :ok
   end
 
-  @doc "How many shards are marked right now."
-  @spec count() :: non_neg_integer()
-  def count do
-    case :ets.info(@table, :size) do
-      n when is_integer(n) -> n
-      :undefined -> 0
-    end
-  end
-
   @impl true
   def init(_opts) do
     :ets.new(@table, [

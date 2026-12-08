@@ -67,6 +67,34 @@ defmodule Fathom.Shard.TempReaperTest do
     assert File.exists?(fresh_dl), "the age gate must protect a concurrent pull's fresh temp"
   end
 
+  # Every uniquely-suffixed orphan family the sweep is responsible for, and the files it must never touch.
+  # `z` (2026-08-01 #45: the compressed-upload temp beside the LIVE db, stranded by a killed drop flush) and
+  # `promote` (2026-08-24 #27: the replica-promotion staging temp) were each ADDED after leaking a
+  # shard-sized orphan, so they are pinned here beside the rest. This replaces the pins that lived on
+  # `Storage.reap_stale_temps/2`, a glob production no longer runs (removed 2026-12-07, dead-code review #4).
+  test "a sweep reaps every orphan family and leaves the live files alone", %{path: path} do
+    stale =
+      for s <- ~w(dl snap tmp pull z promote prepromote), do: path <> ".#{s}.9"
+
+    # (`.forked.<ts>` quarantine copies are not "live": the sweep retires them on their own schedule.)
+    keep = [path, path <> ".etag", path <> "-wal"]
+    fresh = path <> ".z.1"
+
+    on_exit(fn -> Enum.each(stale ++ keep ++ [fresh], &File.rm/1) end)
+
+    start_supervised!(TempReaper)
+    _ = TempReaper.sweep()
+
+    for f <- stale ++ keep ++ [fresh], do: File.write!(f, "x")
+    for f <- stale ++ keep, do: File.touch!(f, {{2020, 1, 1}, {0, 0, 0}})
+
+    assert TempReaper.sweep() == length(stale)
+
+    for f <- stale, do: refute(File.exists?(f), "#{f} must be reaped")
+    for f <- keep, do: assert(File.exists?(f), "#{f} must survive the sweep")
+    assert File.exists?(fresh), "a fresh .z temp may be a live upload's: the age gate protects it"
+  end
+
   # Expert review 2026-10-12 #17: shard-sized temps written outside the shard data dir (restore,
   # drill, reconcile, migration, export, S3 restore temp) leaked forever after a brutal kill. They
   # all live under TempReaper.scratch_dir/0 now, which the sweep reaps with an age gate. Entries may

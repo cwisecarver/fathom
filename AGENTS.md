@@ -323,11 +323,11 @@ these are the project conventions and Phoenix 1.8 specifics that differ from old
 - Use `:req` (`Req`) for HTTP. **Avoid** `:httpoison`, `:tesla`, `:httpc`.
 - A router `scope` block's alias prefixes every route in it — **never** add your own alias for route modules.
 - `Phoenix.View` no longer exists. Don't use it.
-- Always begin a LiveView template with `<Layouts.app flash={@flash} ...>`. `MyAppWeb.Layouts` is already aliased.
+- Begin every admin LiveView template with `<Layouts.admin flash={@flash} active={...} node_key={@node_key}>` (`FathomWeb.Layouts` is already aliased). The phx.new `Layouts.app/1` was removed 2026-12-07: nothing used it, and it rendered the Phoenix version and marketing links.
 - `<.flash_group>` is **forbidden** outside `layouts.ex`.
 - Use the imported `<.icon name="hero-x-mark" class="w-5 h-5"/>` for icons — **never** `Heroicons` modules.
 - Use the imported `<.input>` from `core_components.ex` for form inputs. Overriding its `class` inherits **no** defaults.
-- Missing `current_scope` assign means routes are in the wrong `live_session` or it wasn't passed to `<Layouts.app>`.
+- Missing `current_scope` assign means routes are in the wrong `live_session` or it wasn't passed to `<Layouts.admin>`.
 - LiveViews are named `AppWeb.WeatherLive`. Prefer them over `LiveComponent`.
 - **Never** `live_redirect`/`live_patch` — use `<.link navigate={...}>` / `<.link patch={...}>`, and `push_navigate`/`push_patch`.
 

@@ -20,8 +20,8 @@ defmodule Mix.Tasks.Compile.FathomUdf do
   ## Environment
 
     * `FATHOM_SKIP_UDF_BUILD=1` — skip the build entirely (assume the artifact is already in
-      place, or accept its absence). Used by the Docker image build, which compiles the extension
-      in an earlier stage.
+      place, or accept its absence). Nothing in this repo sets it (the Docker image builds the
+      extension through this compiler); it is a knob for a build that supplies the artifact another way.
     * `FATHOM_UDF_PROFILE` — `release` (default) or `debug`.
   """
 
