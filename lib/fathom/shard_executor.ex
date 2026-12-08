@@ -1705,10 +1705,20 @@ defmodule Fathom.ShardExecutor do
   #     statement with a top-level `;` inside it. A trigger with no closing `END` swallows the rest,
   #     which is the right answer: SQLite refuses it as incomplete input.
   defp statement_fragments(sql) do
-    sql
-    |> split_statements()
-    |> Enum.reject(&(Fathom.SqlLead.strip(&1) == ""))
-    |> merge_trigger_bodies()
+    fragments =
+      sql
+      |> split_statements()
+      |> Enum.reject(&(Fathom.SqlLead.strip(&1) == ""))
+
+    # Folding only matters with two or more fragments: `merge_trigger_bodies/1` of one fragment is
+    # that fragment, trigger or not (the head is kept, and the tail it would drop is empty). Skipping
+    # it avoids `trigger_create?/1`'s strip + Unicode downcase + regex for the single-fragment
+    # statement whose `;` is followed by a comment or a literal (2026-12-07 perf review #13). Exactly
+    # equivalent, so it changes nothing the multi-statement gate decides.
+    case fragments do
+      [_, _ | _] -> merge_trigger_bodies(fragments)
+      _ -> fragments
+    end
   end
 
   defp merge_trigger_bodies([]), do: []

@@ -812,8 +812,7 @@ defmodule Fathom.BootChecks do
   # RAM-side checks are skipped. WARNS, never raises, prod-only like its siblings.
   @per_shard_fixed_bytes 190 * 1024
 
-  @doc false
-  def check_soft_heap_budget! do
+  defp check_soft_heap_budget! do
     if Application.get_env(:fathom, :env) == :prod do
       for msg <-
             soft_heap_warnings(

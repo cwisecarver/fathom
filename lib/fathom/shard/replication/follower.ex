@@ -2275,10 +2275,9 @@ defmodule Fathom.Shard.Replication.Follower do
     :ok
   end
 
-  @doc false
-  # The persisted ordinal for the WAL whose header salt is `salt1`, or 0. Public for the test.
+  # The persisted ordinal for the WAL whose header salt is `salt1`, or 0.
   @spec recovered_ordinal(atom(), String.t(), non_neg_integer()) :: non_neg_integer()
-  def recovered_ordinal(name \\ __MODULE__, shard_id, salt1) do
+  defp recovered_ordinal(name, shard_id, salt1) do
     with {:ok, text} <- Fathom.FS.read(ordinal_path(name, shard_id)),
          [n, s] <- String.split(String.trim(text), " "),
          {ordinal, ""} when ordinal > 0 <- Integer.parse(n),
@@ -3287,10 +3286,9 @@ defmodule Fathom.Shard.Replication.Follower do
   # pass, never a timer).
   @quiet_absorb_batch 256
 
-  @doc false
-  # The quiet window in ms; 0 = off. Public for the test.
+  # The quiet window in ms; 0 = off.
   @spec quiet_absorb_ms() :: non_neg_integer()
-  def quiet_absorb_ms do
+  defp quiet_absorb_ms do
     case Application.get_env(:fathom, :replication_quiet_absorb_ms) do
       ms when is_integer(ms) and ms >= 0 -> ms
       _ -> 2 * Fathom.Shard.idle_ms()

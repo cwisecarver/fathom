@@ -1709,10 +1709,9 @@ defmodule Fathom.Shard.Storage do
 
   # Attach a takeover claim to a lease about to be written. `nil` (replication off) leaves the lease
   # exactly as before, so the lock body is byte-identical on a non-replicating fleet.
-  @doc false
   @spec with_claim(lease(), pos_integer() | :unknown | nil) :: lease()
-  def with_claim(lease, nil), do: lease
-  def with_claim(lease, claim), do: Map.put(lease, :claim, claim)
+  defp with_claim(lease, nil), do: lease
+  defp with_claim(lease, claim), do: Map.put(lease, :claim, claim)
 
   @doc false
   @spec encode_heartbeat(heartbeat()) :: binary()

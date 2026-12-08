@@ -152,7 +152,7 @@ defmodule Fathom.Rebalancer.Policy do
       |> guard(:not_backend, &(&1.node_key in backend_keys))
       |> guard(:cooldown, &(&1.shard_id not in cooling))
       |> guard(:ineligible, &(not MapSet.member?(ineligible, &1.shard_id)))
-      |> guard(:unconfirmed, &confirmed_hot?(&1, samples, threshold, confirm))
+      |> guard_confirmed(samples, threshold, confirm)
 
     # Hottest first, tie-broken by shard_id for a canonical (not iteration-order) choice (#18).
     sorted = Enum.sort_by(candidates, &{-&1.q_per_s, &1.shard_id})
@@ -320,15 +320,38 @@ defmodule Fathom.Rebalancer.Policy do
   # hot window across nodes to reach `confirm`; de-duping by `sampled_at` counts windows, not
   # rows. (Recency is already bounded by the caller's read horizon; the latest-rate filter in
   # propose_traced/4 ensures the shard is still hot right now.)
-  defp confirmed_hot?(candidate, samples, threshold, confirm) do
-    samples
-    |> Enum.filter(fn s ->
-      s.shard_id == candidate.shard_id and s.node_key == candidate.node_key and
-        s.q_per_s >= threshold
+  #
+  # ONE pass over `samples` builds the distinct-window count per `{shard_id, node_key}`, and each
+  # candidate is then a map lookup. This used to filter the whole sample list once per candidate:
+  # O(candidates x samples) every minute on the Oban leader (2026-12-07 perf review #16). The index
+  # is built only when a candidate survived the earlier guards, so a tick with nothing hot pays
+  # nothing. Same answer as the per-candidate filter: a window counts when its own row clears the
+  # threshold, windows are de-duplicated by `sampled_at`, and the node match is on the pair.
+  defp guard_confirmed({[], _declined} = acc, _samples, _threshold, _confirm), do: acc
+
+  defp guard_confirmed(acc, samples, threshold, confirm) do
+    windows = confirmed_windows(samples, threshold)
+
+    guard(acc, :unconfirmed, fn c ->
+      Map.get(windows, {c.shard_id, c.node_key}, 0) >= confirm
     end)
-    |> Enum.uniq_by(& &1.sampled_at)
-    |> length()
-    |> Kernel.>=(confirm)
+  end
+
+  defp confirmed_windows(samples, threshold) do
+    samples
+    |> Enum.reduce(%{}, fn s, acc ->
+      if s.q_per_s >= threshold do
+        Map.update(
+          acc,
+          {s.shard_id, s.node_key},
+          MapSet.new([s.sampled_at]),
+          &MapSet.put(&1, s.sampled_at)
+        )
+      else
+        acc
+      end
+    end)
+    |> Map.new(fn {key, windows} -> {key, MapSet.size(windows)} end)
   end
 
   # Newest sample per shard (current rate + serving node).

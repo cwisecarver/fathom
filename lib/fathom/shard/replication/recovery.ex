@@ -725,7 +725,7 @@ defmodule Fathom.Shard.Replication.Recovery do
     self_name = Keyword.get_lazy(opts, :self_node, &Fathom.Rebalancer.node_key/0)
 
     own =
-      if self_previous_owner?(prev, self_name) or not definite?(local), do: 0, else: 1
+      if previous_owner?(prev, self_name) or not definite?(local), do: 0, else: 1
 
     own +
       Enum.count(answers, fn
@@ -742,13 +742,6 @@ defmodule Fathom.Shard.Replication.Recovery do
     do: Map.get(pos, :wal_ordinal, 0) != 0 and Map.get(pos, :lineage, 0) != 0
 
   defp definite?(_), do: false
-
-  @doc """
-  Is the lease `owner` string THIS node, in this or an earlier incarnation? Pure. Compares the key
-  before the `#` with `self_key` (`Fathom.Rebalancer.node_key/0`) exactly.
-  """
-  @spec self_previous_owner?(String.t() | [String.t()] | nil, String.t()) :: boolean()
-  def self_previous_owner?(owner, self_key), do: previous_owner?(owner, self_key)
 
   @doc """
   Is `node_key` the node a lease `owner` string (`"<node_key>#<incarnation>"`) names? Pure. An

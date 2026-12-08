@@ -462,9 +462,8 @@ defmodule Fathom.Shards do
   # then cold-reopens; `:unavailable` is a dead pid lingering in the Registry. Read it on the
   # `tpc-churn` arm to decide whether the idle-stop collision is worth any behaviour change. Only
   # the (rare) retry path emits; the happy path is untouched. Bounded `reason` tag, no shard id.
-  @doc false
   @spec note_checkout_retry(:unavailable | :normal) :: :ok
-  def note_checkout_retry(reason) do
+  defp note_checkout_retry(reason) do
     :telemetry.execute([:fathom, :shards, :checkout, :retry], %{count: 1}, %{reason: reason})
   end
 

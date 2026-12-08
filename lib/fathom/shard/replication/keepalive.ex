@@ -57,9 +57,8 @@ defmodule Fathom.Shard.Replication.Keepalive do
     end
   end
 
-  @doc false
   @spec user_timeout_ms() :: non_neg_integer()
-  def user_timeout_ms, do: Application.get_env(:fathom, :replication_tcp_user_timeout_ms, 10_000)
+  defp user_timeout_ms, do: Application.get_env(:fathom, :replication_tcp_user_timeout_ms, 10_000)
 
   @doc """
   Run `fun` (a `:gen_tcp.listen/2` or `connect` closure) with `base` plus keepalive options,

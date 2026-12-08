@@ -1411,10 +1411,9 @@ defmodule Fathom.Shard.Replication.Session do
 
   defp arm_fd_release(state), do: state
 
-  @doc false
   # How long a Session keeps its WAL/-shm fds with no commit (#2). Long enough that a steadily
   # writing shard never reopens; short against the coordinator's idle stop (300 s default).
-  def fd_release_ms, do: Application.get_env(:fathom, :replication_fd_release_ms, 1_000)
+  defp fd_release_ms, do: Application.get_env(:fathom, :replication_fd_release_ms, 1_000)
 
   # A reply cannot exist before the commit that provoked it, so `wal_path` is always set by the time
   # this runs. Matching on it anyway keeps a reply that somehow arrived first from crashing the

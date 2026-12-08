@@ -1434,9 +1434,8 @@ defmodule Fathom.Migrator do
 
   # What a buildability answer depends on, cheaply: HEAD and which releases are yanked. A middle
   # version's yank moves neither HEAD nor any shard, but it changes which chains can be built.
-  @doc false
   @spec unbuildable_key(pos_integer()) :: {pos_integer(), [non_neg_integer()]}
-  def unbuildable_key(head) do
+  defp unbuildable_key(head) do
     yanked =
       Repo.all(
         from(r in Release, where: r.yanked == true, order_by: r.version, select: r.version)

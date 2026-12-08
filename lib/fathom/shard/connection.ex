@@ -1529,11 +1529,10 @@ defmodule Fathom.Shard.Connection do
     if deadline_at, do: min(give_up_at, deadline_at), else: give_up_at
   end
 
-  @doc false
   # Called from `create_live_table/0` at boot. Without it (a bare script) the queue is off and a
   # yielded wait falls back to the plain ladder.
   @spec create_busy_queue() :: :ok
-  def create_busy_queue do
+  defp create_busy_queue do
     if :ets.whereis(@busy_queue) == :undefined do
       :ets.new(@busy_queue, [:named_table, :public, :ordered_set])
     end
