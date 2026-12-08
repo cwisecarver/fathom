@@ -1006,10 +1006,14 @@ defmodule Fathom.Shard.Replication.Session do
        when map_size(state.followers) == 0 and map_size(state.seeding) == 0 do
     state = %{state | fresh_lineage: false}
 
-    rejects =
-      for shipper <- shippers(), shipper_connected?(shipper), do: {shipper, :unknown_shard, 0}
-
-    with true <- rejects != [] and reseed_enabled?(),
+    # Reseed is tested BEFORE the link scan: with it off the scan's answer is never used.
+    with true <- reseed_enabled?(),
+         [_ | _] = rejects <-
+           for(
+             shipper <- shippers(),
+             shipper_connected?(shipper),
+             do: {shipper, :unknown_shard, 0}
+           ),
          {:ok, %{salt1: salt} = header} <- Wal.read(wal_path) do
       # THE ORDINAL BEFORE THE SEED (rig 2026-10-14 B1; caught by `replication_seed_ordinal_test`
       # on the first draft of this path). On the ship-first path the doomed push resolved

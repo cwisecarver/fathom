@@ -40,7 +40,11 @@ defmodule Fathom.Telemetry.FastHistogram do
     [:fathom, :replication, :commit_stage, :duration],
     # One per close-chain link (perf audit 2026-11-19 #20), emitted inside the shard coordinator on
     # every pool-off, draining or budget-full close. Untagged; buckets match telemetry.ex.
-    [:fathom, :shard, :close_chain, :depth]
+    [:fathom, :shard, :close_chain, :depth],
+    # One per commit round while `REPLICATION_DEFERRED_WAL_SYNC` is on (off by default), emitted from
+    # the Session (2026-12-07 perf review #14). Tag `outcome` is `wal_sync_outcome/1` in session.ex;
+    # buckets match telemetry.ex.
+    [:fathom, :replication, :wal_sync, :duration]
   ]
   @sum_scale 1000
 
@@ -69,6 +73,7 @@ defmodule Fathom.Telemetry.FastHistogram do
       mode: [:tenant, :catch_up, :idle_close]
     },
     [:fathom, :replication, :commit_total, :duration] => %{outcome: @commit_outcomes},
+    [:fathom, :replication, :wal_sync, :duration] => %{outcome: [:ok, :open_error, :error]},
     [:fathom, :replication, :commit_stage, :duration] => %{
       stage: [:build, :collect],
       reset: [true, false],

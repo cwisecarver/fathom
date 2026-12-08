@@ -269,7 +269,8 @@ defmodule Fathom.Telemetry.FastHistogramTest do
                [:fathom, :replication, :commit, :duration],
                [:fathom, :replication, :commit_total, :duration],
                [:fathom, :replication, :commit_stage, :duration],
-               [:fathom, :shard, :close_chain, :depth]
+               [:fathom, :shard, :close_chain, :depth],
+               [:fathom, :replication, :wal_sync, :duration]
              ])
 
     assert Enum.sort(counters) ==

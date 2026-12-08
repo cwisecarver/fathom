@@ -219,8 +219,20 @@ defmodule Fathom.Shard.Replication.Shipper do
   def seed_abort(shipper, shard_id),
     do: GenServer.cast(shipper, {:seed_frame, shard_id, :abort, self()})
 
-  @doc "Whether the underlying socket is currently up. For tests and health reporting."
+  @doc """
+  Whether the underlying socket is currently up. For tests, health reporting, and the Session's
+  first-commit seed decision.
+
+  A REGISTERED shipper (an atom name, which is every production link) is answered from the budget's
+  writer row (`Budget.writer?/1`), not a `GenServer.call`: that call waits behind the Shipper's whole
+  mailbox (push casts and active-mode TCP acks, 4,967 deep at 256 tenants, see `handle_cast/2`), and a
+  Session asking each of its followers in turn paid it on a tenant's first write after every reopen.
+  A bare pid (the test shape) still asks the process.
+  """
   @spec connected?(GenServer.server()) :: boolean()
+  def connected?(shipper) when is_atom(shipper) and not is_nil(shipper),
+    do: Budget.writer?(shipper)
+
   def connected?(shipper), do: GenServer.call(shipper, :connected?)
 
   @doc """
@@ -259,6 +271,13 @@ defmodule Fathom.Shard.Replication.Shipper do
     # and replication would eventually refuse everything. Publishing a new ref here makes a
     # stranded count die with the process that stranded it.
     Budget.install(name)
+
+    # And drop the PREVIOUS incarnation's writer row, for the same reason. A Shipper that crashes
+    # skips `terminate/2` and `drop/2`, so its `{:writer, name}` counter would keep counting in
+    # `Budget.queued/0` (and keep `Budget.writer?/1` answering "connected") until the replacement's
+    # first successful connect: indefinitely, if the follower is down. `install/1` replaces only the
+    # shipper's own row.
+    Budget.drop_writer(name)
 
     state = %__MODULE__{
       host: Keyword.fetch!(opts, :host),

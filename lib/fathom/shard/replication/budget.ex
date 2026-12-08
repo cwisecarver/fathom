@@ -150,6 +150,23 @@ defmodule Fathom.Shard.Replication.Budget do
 
   def install_writer(_name), do: nil
 
+  @doc """
+  Whether `name`'s Shipper currently has a live writer, i.e. a connected socket: one `:ets.member/2`
+  that never waits on the Shipper's mailbox. The writer row is published on connect (`install_writer/1`)
+  and dropped on disconnect (`drop_writer/1`) and when a replacement incarnation starts
+  (`Shipper.init/1`), so it tracks `sock != nil` without a `GenServer.call` that queues behind the
+  link's pushes and acks (2026-12-07 perf review #7). False for an unregistered shipper.
+  """
+  @spec writer?(atom() | nil) :: boolean()
+  def writer?(name) when is_atom(name) and not is_nil(name) do
+    :ets.member(@table, {:writer, name})
+  rescue
+    # No table yet: nothing has connected.
+    ArgumentError -> false
+  end
+
+  def writer?(_name), do: false
+
   @doc "Stop counting the writer of `name`'s dropped socket. Its stranded bytes die with it."
   @spec drop_writer(atom() | nil) :: :ok
   def drop_writer(name) when is_atom(name) and not is_nil(name) do
