@@ -105,14 +105,20 @@ defmodule Fathom.Admin.FlushWatermark do
 
   @doc """
   The last cached RPO walk result `{dirty_shards, oldest_age_ms}`, or `nil` when none was cached
-  within `ttl_ms` or the table has changed size since (a shard opened or drained — the cached
-  figure no longer describes this fleet). See `Fathom.Admin.Measurements.rpo_snapshot/1`.
+  within `ttl_ms`. See `Fathom.Admin.Measurements.rpo_snapshot/0`.
+
+  The cache is deliberately NOT invalidated when the table changes size. It used to be (a `rows ==
+  size()` check), but the table holds one row per OPEN shard, so on a node that opens and evicts shards
+  (a dense node at capacity, its designed steady state) the check missed nearly every time and the
+  O(open shards) walk it exists to share ran twice per 10 s anyway. A shard that opened or drained
+  inside the TTL shifts the figure by at most one shard for at most `ttl_ms`, the same staleness the
+  TTL already accepts for every write (2026-12-07 perf review #10).
   """
   @spec cached_rpo(non_neg_integer()) :: {non_neg_integer(), integer()} | nil
   def cached_rpo(ttl_ms) do
     case :ets.lookup(@rpo_cache, :rpo) do
-      [{:rpo, at, rows, value}] ->
-        if System.monotonic_time(:millisecond) - at < ttl_ms and rows == size(), do: value
+      [{:rpo, at, value}] ->
+        if System.monotonic_time(:millisecond) - at < ttl_ms, do: value
 
       [] ->
         nil
@@ -124,7 +130,7 @@ defmodule Fathom.Admin.FlushWatermark do
   @doc "Stores an RPO walk result for `cached_rpo/1`."
   @spec cache_rpo({non_neg_integer(), integer()}) :: :ok
   def cache_rpo(value) do
-    :ets.insert(@rpo_cache, {:rpo, System.monotonic_time(:millisecond), size(), value})
+    :ets.insert(@rpo_cache, {:rpo, System.monotonic_time(:millisecond), value})
     :ok
   rescue
     ArgumentError -> :ok

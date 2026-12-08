@@ -453,6 +453,14 @@ defmodule Fathom.Admin.MetricsTest do
     WriteCounter.bump(id)
     assert {0, _} = Measurements.rpo_snapshot(), "rpo_snapshot walked again within its TTL"
 
+    # Opening ANOTHER shard inside the TTL must not invalidate it. The cache used to compare the
+    # table's row count, and the table holds one row per open shard, so a node that opens and evicts
+    # shards missed it nearly every time and walked on every read (2026-12-07 perf review #10).
+    other = uniq("rpocache_other")
+    on_exit(fn -> WriteCounter.forget(other) end)
+    FlushWatermark.record(other, 0, gen)
+    assert {0, _} = Measurements.rpo_snapshot(), "a shard opening invalidated the RPO cache"
+
     # And it is a cache, not a freeze: a reset invalidates it and the next read walks fresh.
     FlushWatermark.reset()
     FlushWatermark.record(id, 0, gen)

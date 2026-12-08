@@ -128,16 +128,15 @@ defmodule Fathom.Shards do
   @doc """
   Pooling-aware checkout: `checkout/1`'s grant, plus a reusable `scope` handle from the coordinator's
   per-shard pool when `:connection_pool` is on. Returns `{:ok, pid, ref, path, {:reuse, conn} | :open}`.
-  The grant (and its whole retry machinery) is untouched — the pool is a separate `Fathom.Shard.pool_take/2`
-  call after a successful grant, which the held ref keeps stable. Used by the request path;
-  every other caller keeps `checkout/1`.
+  Both come back in ONE coordinator round-trip (`Fathom.Shard.checkout/2`), and the grant's retry machinery
+  is shared with `checkout/1`. Used by the request path; every other caller keeps `checkout/1`.
   """
   @spec checkout(term(), :ro | :rw) ::
           {:ok, pid(), reference(), Path.t(), {:reuse, Fathom.Shard.Connection.pooled()} | :open}
           | {:error, term()}
   def checkout(shard_id, scope) when scope in [:ro, :rw] do
     # ONE coordinator round-trip now: the grant and the pool take fold into a single `:checkout`
-    # reply (expert review 2026-09-18 #18), instead of `checkout/1` + a separate `pool_take/2`. The
+    # reply (expert review 2026-09-18 #18), instead of `checkout/1` plus a second call. The
     # coordinator returns `:open` for the pool when pooling is off, so this path needs no
     # `connection_pool?` branch — pooling-off is unchanged (still one round-trip), pooling-on drops
     # the second. Same validation + telemetry span as `checkout/1`, via the shared `do_checkout/4`.
@@ -155,7 +154,7 @@ defmodule Fathom.Shards do
 
   # `scope` (nil | :ro | :rw) threads through the retry machinery unchanged (expert review 2026-09-18
   # #18): when set, the grant is the FOLDED `Fathom.Shard.checkout/2` that returns the pool reuse in
-  # the same coordinator round-trip, so the request path no longer pays a second `:pool_take` call.
+  # the same coordinator round-trip, so the request path pays no second coordinator call.
   # `grant/2` normalizes to a 4-tuple (reuse `:open` when scope is nil), so this `with` and every
   # retry path stay one shape; `checkout_result/5` drops the reuse for the plain (nil-scope) caller.
   defp do_checkout(shard_id, attempts, held \\ nil, scope \\ nil) do

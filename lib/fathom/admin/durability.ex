@@ -146,7 +146,11 @@ defmodule Fathom.Admin.Durability do
   defp compute_snapshot do
     now = System.monotonic_time(:millisecond)
     scrape = PrometheusScrape.parse(safe_scrape())
-    counters = extract_counters(scrape)
+    # Indexed ONCE: `extract_counters/1`, `replication/3` and the quarantine read make about fifty
+    # lookups, and each one handed the flat list re-indexed it (or re-walked it end to end for the
+    # exact-name sums). 2026-12-07 perf review #11.
+    idx = PrometheusScrape.index(scrape)
+    counters = extract_counters(idx)
     samples = record_sample(now, counters, scrape != [])
     {window_counters, span_ms} = window_diff(samples)
 
@@ -157,8 +161,8 @@ defmodule Fathom.Admin.Durability do
       scrape?: scrape != [],
       window_s: div(span_ms, 1000),
       alarms: alarms(counters, window_counters),
-      quarantines: round(PrometheusScrape.value(scrape, "fathom_shard_quarantines")),
-      replication: replication(scrape, window_counters, enabled?)
+      quarantines: round(PrometheusScrape.value(idx, "fathom_shard_quarantines")),
+      replication: replication(idx, window_counters, enabled?)
     }
   end
 
@@ -168,9 +172,9 @@ defmodule Fathom.Admin.Durability do
     now = System.monotonic_time(:millisecond)
     gen = WriteCounter.generation()
 
-    {dirty, heap} =
-      FlushWatermark.fold({0, []}, fn {id, flushed_through, counter_gen, flushed_at},
-                                      {dirty, heap} = acc ->
+    {dirty, {heap, _size, _min_age}} =
+      FlushWatermark.fold({0, {[], 0, nil}}, fn {id, flushed_through, counter_gen, flushed_at},
+                                                {dirty, heap} = acc ->
         written = WriteCounter.count(id)
 
         if counter_gen != gen or written > flushed_through do
@@ -197,12 +201,28 @@ defmodule Fathom.Admin.Durability do
     }
   end
 
-  # Bounded "keep the N oldest": never holds more than @dirty_top entries.
-  defp keep_top(heap, entry) when length(heap) < @dirty_top, do: [entry | heap]
+  # Bounded "keep the N oldest": never holds more than @dirty_top entries. The accumulator is
+  # `{heap, size, min_age}` so a row that does not displace the minimum costs one comparison (the same
+  # shape as `MetricsCollector.keep_top/2`); the O(@dirty_top) rescan happens only when a row actually
+  # displaces it. `min_age` is `nil` until the heap is full, and the second clause is only reachable
+  # with a full heap. An equal age never displaces (strict `>`), as before.
+  defp keep_top({heap, size, _min_age}, entry) when size < @dirty_top do
+    heap = [entry | heap]
+    size = size + 1
+    {heap, size, if(size == @dirty_top, do: heap_min_age(heap))}
+  end
 
-  defp keep_top(heap, {age, _, _} = entry) do
-    {min_age, _, _} = min = Enum.min_by(heap, &elem(&1, 0))
-    if age > min_age, do: [entry | List.delete(heap, min)], else: heap
+  defp keep_top({_heap, _size, min_age} = top, {age, _, _}) when age <= min_age, do: top
+
+  defp keep_top({heap, size, _min_age}, entry) do
+    min = Enum.min_by(heap, &elem(&1, 0))
+    heap = [entry | List.delete(heap, min)]
+    {heap, size, heap_min_age(heap)}
+  end
+
+  defp heap_min_age(heap) do
+    {min_age, _, _} = Enum.min_by(heap, &elem(&1, 0))
+    min_age
   end
 
   defp safe_scrape do
@@ -227,8 +247,10 @@ defmodule Fathom.Admin.Durability do
 
   @doc false
   # Flattens the scrape into `%{key => cumulative}` for every counter the page diffs.
-  @spec extract_counters([PrometheusScrape.sample()]) :: counters()
+  @spec extract_counters([PrometheusScrape.sample()] | PrometheusScrape.index()) :: counters()
   def extract_counters(scrape) do
+    scrape = PrometheusScrape.index(scrape)
+
     alarm_counts =
       Map.new(@alarms, fn {key, _label, family} -> {{:alarm, key}, family_sum(scrape, family)} end)
 
@@ -388,20 +410,23 @@ defmodule Fathom.Admin.Durability do
   end
 
   # Exact-family sum across every label set (a tagged counter has one sample per tag value).
-  defp family_sum(scrape, family) do
-    Enum.reduce(scrape, 0, fn
-      {^family, _ls, v}, acc when is_number(v) -> acc + v
+  # Exact-name reads off the scrape INDEX: one map hit and a walk of that family's own rows, not a
+  # pass over every sample in the scrape per family.
+  defp family_sum(idx, family) do
+    idx
+    |> Map.get(family, [])
+    |> Enum.reduce(0, fn
+      {_ls, v}, acc when is_number(v) -> acc + v
       _, acc -> acc
     end)
   end
 
-  defp family_by_label(scrape, family, label) do
-    Enum.reduce(scrape, %{}, fn
-      {^family, ls, v}, acc when is_number(v) ->
-        Map.update(acc, Map.get(ls, label, ""), v, &(&1 + v))
-
-      _, acc ->
-        acc
+  defp family_by_label(idx, family, label) do
+    idx
+    |> Map.get(family, [])
+    |> Enum.reduce(%{}, fn
+      {ls, v}, acc when is_number(v) -> Map.update(acc, Map.get(ls, label, ""), v, &(&1 + v))
+      _, acc -> acc
     end)
   end
 

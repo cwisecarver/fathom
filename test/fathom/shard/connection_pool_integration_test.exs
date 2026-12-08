@@ -77,20 +77,8 @@ defmodule Fathom.Shard.ConnectionPoolIntegrationTest do
     end
   end
 
-  # Expert review 2026-09-18 #16: pool_take/2 was a bare GenServer.call with NO :exit rescue (unlike
-  # do_checkout/2). The grant from checkout/1 already succeeded, so a coordinator briefly blocked or
-  # dead between the two calls turned a request whose slot is held into a 5xx. It must degrade to
-  # :open (a fresh handle) on any exit. Pre-fix this RAISES an exit into the caller.
-  test "pool_take degrades to :open when the coordinator is gone (#16)" do
-    {dead, ref} = spawn_monitor(fn -> :ok end)
-    assert_receive {:DOWN, ^ref, :process, ^dead, _}
-
-    assert Fathom.Shard.pool_take(dead, :rw) == :open
-    assert Fathom.Shard.pool_take(dead, :ro) == :open
-  end
-
   # Expert review 2026-09-18 #18: checkout/2 used to make TWO coordinator round-trips (:checkout,
-  # then a separate :pool_take). Fathom.Shard.checkout/2 now folds the pool take into the grant
+  # then a separate pool take). Fathom.Shard.checkout/2 now folds the pool take into the grant
   # reply — one call. This pins that the folded primitive returns the pooled handle in the reply.
   test "Fathom.Shard.checkout/2 returns a pooled handle in the grant reply, in one call (#18)", %{
     shard: shard
@@ -105,7 +93,7 @@ defmodule Fathom.Shard.ConnectionPoolIntegrationTest do
 
     inject_pooled(pid, h, System.monotonic_time(:millisecond))
 
-    # The folded grant returns the pooled handle as its 4th element — no separate pool_take call.
+    # The folded grant returns the pooled handle as its 4th element — no separate pool-take call.
     assert {:ok, ref2, ^path, {:reuse, ^h}} = Fathom.Shard.checkout(pid, :rw)
     Fathom.Shard.checkin(pid, ref2)
   end

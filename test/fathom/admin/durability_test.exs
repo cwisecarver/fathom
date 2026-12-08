@@ -175,6 +175,15 @@ defmodule Fathom.Admin.DurabilityTest do
       d = Durability.dirtiest()
       assert length(d.rows) == 20
       assert d.rows == Enum.sort_by(d.rows, & &1.age_ms, :desc)
+
+      # The five YOUNGEST of the 25 are the ones the bounded accumulator must drop (a row older than
+      # the current minimum displaces it). Pins the displacement path of `keep_top/2`, which a bare
+      # length/sort check cannot tell from "keep the first 20 seen".
+      for i <- 1..5 do
+        refute Enum.any?(d.rows, &(&1.shard_id == prefix <> String.pad_leading("#{i}", 2, "0"))),
+               "dirty shard #{i} (among the youngest) displaced an older one"
+      end
+
       assert d.dirty_count >= 25
       assert d.watermark_rows >= 25
       assert d.under_reporting? == d.watermark_rows < d.open_shards

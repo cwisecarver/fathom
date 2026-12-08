@@ -85,6 +85,11 @@ defmodule Fathom.Admin.Fleet do
     head = Migrator.head()
     failed_ids = Directory.failed_shard_ids(@failed_sample)
 
+    # Counted ONCE: the map carries it, and `rollout/2`'s ETA divides by it. (This map used to also
+    # carry a 50-row `laggards` list nothing read, and `rollout/1` recounted: two extra fleet-scale
+    # queries per refill. 2026-12-07 dead-code/perf review #9.)
+    laggard_count = Directory.count_laggards(head)
+
     %{
       head: head,
       # Narrow projections, not full rows (expert review 2026-08-26 #30). This map is rebuilt every
@@ -94,12 +99,11 @@ defmodule Fathom.Admin.Fleet do
       # above in this module.
       releases: Migrator.list_summary(),
       review_blocks: Enum.map(Migrator.pending_review(), &Migrator.review_block/1),
-      laggard_count: Directory.count_laggards(head),
-      laggards: Directory.laggards(head, 50),
+      laggard_count: laggard_count,
       failed_shard_count: Directory.count_failed(),
       failed_shard_ids: failed_ids
     }
-    |> Map.merge(rollout(head))
+    |> Map.merge(rollout(head, laggard_count))
     |> Map.put(:failed_details, failed_details(failed_ids))
   end
 
@@ -114,10 +118,17 @@ defmodule Fathom.Admin.Fleet do
           cutovers_last_hour: non_neg_integer(),
           eta_seconds: non_neg_integer() | nil
         }
-  def rollout(head) do
+  def rollout(head), do: rollout(head, if(head, do: Directory.count_laggards(head), else: 0))
+
+  @doc "`rollout/1` for a caller that already holds the laggard count (`migrations/0` does)."
+  @spec rollout(non_neg_integer() | nil, non_neg_integer()) :: %{
+          histogram: [{non_neg_integer(), non_neg_integer()}],
+          cutovers_last_hour: non_neg_integer(),
+          eta_seconds: non_neg_integer() | nil
+        }
+  def rollout(head, laggards) do
     since = DateTime.add(DateTime.utc_now(), -3_600, :second)
     cutovers = if head, do: Directory.count_cutovers_since(head, since), else: 0
-    laggards = if head, do: Directory.count_laggards(head), else: 0
 
     eta =
       cond do

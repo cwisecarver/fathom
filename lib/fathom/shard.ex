@@ -287,33 +287,13 @@ defmodule Fathom.Shard do
 
   @doc """
   Checkout that ALSO returns a reusable pooled handle for `scope` in the SAME reply — one coordinator
-  round-trip instead of `checkout/1` + a separate `pool_take/2` (expert review 2026-09-18 #18).
+  round-trip instead of `checkout/1` plus a second call (expert review 2026-09-18 #18).
   Returns `{:ok, ref, path, {:reuse, conn} | :open}`. `:open` when pooling is off / a pool miss.
   """
   @spec checkout(pid(), :ro | :rw) ::
           {:ok, reference(), Path.t(), {:reuse, Connection.pooled()} | :open} | {:error, term()}
   def checkout(pid, scope) when is_pid(pid) and scope in [:ro, :rw] do
     do_checkout(pid, make_ref(), scope)
-  end
-
-  @doc """
-  Ask the coordinator's per-shard handle pool for a reusable `scope` connection, AFTER a successful
-  `checkout/1` (the grant keeps the shard from draining, so the pool is stable across this call).
-  Returns `{:reuse, conn}` on a pool hit — the caller MUST `Connection.reset_for_reuse(conn, scope)`
-  and fall back to opening the shard path on a reset error — or `:open` on a miss / pooling-off. Kept
-  a SEPARATE call from `checkout/1` so the retry machinery in `Fathom.Shards` stays untouched;
-  `checkin/4` returns the handle. Used by the request path (`Fathom.ShardExecutor`).
-  """
-  @spec pool_take(pid(), :ro | :rw) :: {:reuse, Connection.pooled()} | :open
-  def pool_take(pid, scope) when is_pid(pid) and scope in [:ro, :rw] do
-    GenServer.call(pid, {:pool_take, scope})
-  catch
-    # The grant already SUCCEEDED (`checkout/1` returned before this), so a coordinator that is
-    # briefly blocked or that died between the two calls must NOT turn a request whose slot is held
-    # into a 5xx (expert review 2026-09-18 #16). Every exit reason has the same safe answer here —
-    # `:open`, a fresh handle off the shard path — which is exactly what a pool MISS returns, so no
-    # per-reason mapping like `do_checkout/2` needs. A dropped pool reuse only costs one extra open.
-    :exit, _ -> :open
   end
 
   @doc """
@@ -2027,8 +2007,8 @@ defmodule Fathom.Shard do
   end
 
   # The scope-carrying checkout folds the pool take into the grant reply (expert review 2026-09-18
-  # #18), so the request path makes ONE coordinator round-trip instead of `:checkout` + a separate
-  # `:pool_take`. The draining clause mirrors the 2-arg form.
+  # #18), so the request path makes ONE coordinator round-trip (there is no separate pool-take call). The
+  # draining clause mirrors the 2-arg form.
   def handle_call({:checkout, _op, _scope}, _from, %{draining: true} = state) do
     {:reply, {:error, :draining}, state}
   end
@@ -2056,21 +2036,13 @@ defmodule Fathom.Shard do
     case grant_checkout(op, caller, state) do
       {:ok, ref, path, state} ->
         # The grant keeps the shard busy, so the pool cannot be drained out from under this take —
-        # exactly the invariant the separate `:pool_take` call relied on, now in one hop.
+        # exactly the invariant a separate pool-take call would have relied on, now in one hop.
         {reuse, state} = take_from_pool(state, scope)
         {:reply, {:ok, ref, path, reuse}, lend(state, ref, reuse)}
 
       {:error, reason, state} ->
         {:reply, {:error, reason}, state}
     end
-  end
-
-  # Hand the caller a reusable idle handle for `scope`, or `:open` (miss / pooling off). Retained for
-  # any caller that still takes the pool separately; the request path now folds it into `:checkout`
-  # (#18). The grant keeps the shard busy, so the pool cannot be drained out from under this.
-  def handle_call({:pool_take, scope}, _from, state) when scope in [:ro, :rw] do
-    {reuse, state} = take_from_pool(state, scope)
-    {:reply, reuse, state}
   end
 
   def handle_call(:dirty?, _from, state), do: {:reply, unflushed?(state), state}
