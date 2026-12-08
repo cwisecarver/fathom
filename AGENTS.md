@@ -327,7 +327,6 @@ these are the project conventions and Phoenix 1.8 specifics that differ from old
 - `<.flash_group>` is **forbidden** outside `layouts.ex`.
 - Use the imported `<.icon name="hero-x-mark" class="w-5 h-5"/>` for icons — **never** `Heroicons` modules.
 - Use the imported `<.input>` from `core_components.ex` for form inputs. Overriding its `class` inherits **no** defaults.
-- Missing `current_scope` assign means routes are in the wrong `live_session` or it wasn't passed to `<Layouts.admin>`.
 - LiveViews are named `AppWeb.WeatherLive`. Prefer them over `LiveComponent`.
 - **Never** `live_redirect`/`live_patch` — use `<.link navigate={...}>` / `<.link patch={...}>`, and `push_navigate`/`push_patch`.
 

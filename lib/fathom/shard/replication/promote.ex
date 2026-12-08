@@ -21,7 +21,7 @@ defmodule Fathom.Shard.Replication.Promote do
   `promote/2` is the older one-call path that does ALL of it itself (takes the lease, stages, installs,
   publishes). Nothing in `lib`, `deploy`, `scripts` or the mix tasks calls it today; only its own
   tests do. It is kept pending a decision to wire it to an operator command or delete it
-  (2026-12-07 dead-code review #20).
+  (expert review 2026-12-07 #20).
 
   Fathom's other failover path is unchanged: the LB remaps the subdomain and a survivor cold-opens the
   shard from S3, stealing the lease. That recovers to the last flush, which is the ~300 s RPO A2 exists
@@ -33,16 +33,20 @@ defmodule Fathom.Shard.Replication.Promote do
   (`If-None-Match` → 304). A replica is deliberately **fresher** than S3, so it fails that test by
   construction; `PromoteOnOpen` installs it under a fresh provenance instead (below).
 
-  ## The fence is the lease, and nothing else
+  ## Two fences: the lease, and the replica's own
 
   Promotion happens under the shard's lease, which bumps the epoch. From that moment the old
   primary's pushes carry a **lower** epoch and every follower refuses them with `:stale_epoch` — a
   branch `FollowerLog.decide/2` already implements and already tests. No new stop-the-old-writer
-  mechanism is invented here, and none should be: the lease is the fencing token fathom already
-  trusts everywhere else.
+  mechanism is invented for the lease, and none should be: it is the fencing token fathom already
+  trusts everywhere else. If the lease cannot be taken because a live node holds it, promotion
+  **refuses**. Two primaries for one shard is the one outcome worse than a stale one.
 
-  If the lease cannot be taken because a live node holds it, promotion **refuses**. Two primaries
-  for one shard is the one outcome worse than a stale one.
+  `stage/4` adds a second, LOCAL fence on the replica itself (`Follower.fence_for_promotion/3`): the
+  replica is marked torn and its lineage is raised to the new owner's, so a deposed owner's push can
+  not land under the copy that is being published. A caller whose publish then fails lifts it with
+  `Follower.unfence/3`, which restores the PRIOR row (`PromoteOnOpen.publish_or_unfence/4`, expert
+  review 2026-11-07 #3); a failure of `stage/4`'s own verify step keeps it on purpose.
 
   ## Why the WAL is checkpointed on the way in
 
@@ -55,11 +59,15 @@ defmodule Fathom.Shard.Replication.Promote do
 
   ## Fresh provenance, not a borrowed etag
 
-  The replica is **ahead** of the stored object. The coordinator's normal flush is fenced with
-  `If-Match: <the etag we last wrote>`, and this node never wrote one — so promotion uses the
-  unconditional `Storage.flush/2` and then reads the resulting etag back. Fencing against an etag
-  we never wrote would be a lie in one direction; skipping the upload would leave the shard's
-  durable object older than the data being served, which is the same RPO hole A2 set out to close.
+  The replica is **ahead** of the stored object, so it cannot be installed under the pulled object's
+  provenance, and it must not be left unpublished either: skipping the upload would leave the durable
+  object older than the data being served, which is the same RPO hole A2 set out to close.
+
+  `PromoteOnOpen.publish_promoted/6` is the production publish. It moves the pulled `.db` aside to
+  `<path>.prepromote`, PUTs the promoted bytes with `Storage.flush/5` (fenced on the etag of the object
+  the open pulled, and stamping the new position and lineage), and puts the aside copy back if the PUT
+  fails. `promote/2` publishes its own way, fenced on the etag it reads back from the store
+  (`current_object_etag`).
   """
 
   require Logger
