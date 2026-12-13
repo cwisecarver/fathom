@@ -451,9 +451,14 @@ DATABASES = {
 }
 ```
 
-This applies to a static `DATABASES` entry. `django-fathom`'s runtime tenant aliases take no extra
-`OPTIONS` today (only the auth token), so there is no way yet to set `transaction_mode` for them:
-under concurrent writers to one tenant, a read-then-write `atomic()` there can still fail with
-`SQLITE_BUSY_SNAPSHOT`. fathom deliberately
+With `django-fathom`'s multi-tenant routing there is no `DATABASES` entry per tenant; set the same
+option for every tenant alias instead:
+
+```python
+FATHOM_DATABASE_OPTIONS = {"transaction_mode": "IMMEDIATE"}
+```
+
+Read-only (`ro` scope) aliases leave it out: they take no write lock, and a `:ro` handle guarded
+by `PRAGMA query_only` refuses `BEGIN IMMEDIATE`. fathom deliberately
 does **not** rewrite your SQL server-side — you control the writes, so this stays a one-line client
 setting (review #18). Set it whenever a tenant sees concurrent writers.
