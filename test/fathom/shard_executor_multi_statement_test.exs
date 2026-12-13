@@ -204,8 +204,14 @@ defmodule Fathom.ShardExecutorMultiStatementTest do
     assert {:error, %Error{code: "FILO_MULTIPLE_STATEMENTS", status: 400}} =
              ShardExecutor.describe(h, "SELECT 1; SELECT garbage here")
 
-    assert {:ok, %{cols: ["v"]}} = ShardExecutor.describe(h, "SELECT v FROM t;")
-    assert {:ok, %{cols: ["v"]}} = ShardExecutor.describe(h, "SELECT v FROM t; -- trailing")
+    assert {:ok, %{cols: [%{name: "v", decltype: "INTEGER"}]}} =
+             ShardExecutor.describe(h, "SELECT v FROM t;")
+
+    # The statement probe finds a statement by its exact text, and SQLite's `sqlite3_sql` stops
+    # at the end of the first statement, so a tail hides the declared type (nil, as before fathom
+    # sent any) — the name is still right.
+    assert {:ok, %{cols: [%{name: "v", decltype: nil}]}} =
+             ShardExecutor.describe(h, "SELECT v FROM t; -- trailing")
   end
 
   test "a blocked first statement still reports ITS error, not the multi-statement one", %{h: h} do

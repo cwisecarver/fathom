@@ -16,6 +16,9 @@ defmodule Fathom.LazyMigrateTest do
   alias Fathom.Test.Env
   alias Filo.{Stmt, StmtResult}
 
+  # `app_thing` as v1 creates it, with the declared types Hrana now carries.
+  @thing_cols [%{name: "id", decltype: "INTEGER"}, %{name: "name", decltype: "TEXT"}]
+
   @v2_statements [
     "ALTER TABLE app_thing ADD COLUMN created_at TEXT",
     "INSERT INTO django_migrations (app, name, applied) VALUES ('app', '0002', 'now')"
@@ -109,7 +112,7 @@ defmodule Fathom.LazyMigrateTest do
 
     # Served at the old version — no failure, no migration to the yanked target.
     assert {:ok, %{schema_version: 1}} = Directory.get(shard)
-    assert {:ok, %StmtResult{cols: ["id", "name"]}} = exec(conn, "SELECT * FROM app_thing")
+    assert {:ok, %StmtResult{cols: @thing_cols}} = exec(conn, "SELECT * FROM app_thing")
 
     ShardExecutor.close(conn)
   end
@@ -123,7 +126,7 @@ defmodule Fathom.LazyMigrateTest do
 
     assert {:ok, %{schema_version: 1}} = Directory.get(shard)
     # No new column — the shard is still v1.
-    assert {:ok, %StmtResult{cols: ["id", "name"]}} = exec(conn, "SELECT * FROM app_thing")
+    assert {:ok, %StmtResult{cols: @thing_cols}} = exec(conn, "SELECT * FROM app_thing")
 
     ShardExecutor.close(conn)
   end
@@ -143,7 +146,7 @@ defmodule Fathom.LazyMigrateTest do
 
     # Served as-is (v1) — the checkout did NOT block on the migration.
     assert {:ok, %{schema_version: 1}} = Directory.get(shard)
-    assert {:ok, %StmtResult{cols: ["id", "name"]}} = exec(conn, "SELECT * FROM app_thing")
+    assert {:ok, %StmtResult{cols: @thing_cols}} = exec(conn, "SELECT * FROM app_thing")
 
     # But the migration to HEAD was enqueued for the async rollout to converge it.
     assert_enqueued(worker: ShardMigrationJob, args: %{shard_id: shard, target: 2})
@@ -224,7 +227,7 @@ defmodule Fathom.LazyMigrateTest do
       end
 
     assert {:ok, conn} = result, "a directory outage failed the checkout: #{inspect(result)}"
-    assert {:ok, %StmtResult{cols: ["id", "name"]}} = exec(conn, "SELECT * FROM app_thing")
+    assert {:ok, %StmtResult{cols: @thing_cols}} = exec(conn, "SELECT * FROM app_thing")
     ShardExecutor.close(conn)
   end
 
@@ -285,7 +288,7 @@ defmodule Fathom.LazyMigrateTest do
     # Untouched at v1: Django owns this shard's schema, not the rollout.
     assert {:ok, %{schema_version: 1}} = Directory.get(shard)
 
-    assert {:ok, %StmtResult{cols: ["id", "name"]}} = exec(conn, "SELECT * FROM app_thing"),
+    assert {:ok, %StmtResult{cols: @thing_cols}} = exec(conn, "SELECT * FROM app_thing"),
            "the capture template must not have HEAD's DDL replayed onto itself"
 
     ShardExecutor.close(conn)

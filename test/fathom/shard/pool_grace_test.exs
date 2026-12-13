@@ -264,8 +264,10 @@ defmodule Fathom.Shard.PoolGraceTest do
 
       cache = Connection.detach_statements(conn)
       assert {_seq, entries} = cache
-      # The two statements plus the `fathom_stmt_memused` probe each miss runs to size its entry
-      # (expert review 2026-10-20-2027 #7), which lives in the same cache and must be finalized too.
+
+      # The two statements plus the statement probe (`fathom_stmt_memused` + `fathom_stmt_decltypes`)
+      # each miss runs to size its entry and read its declared types (expert review 2026-10-20-2027
+      # #7), which lives in the same cache and must be finalized too.
       assert map_size(entries) == 3
 
       :ok = Connection.close_pooled({conn, cache})

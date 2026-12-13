@@ -133,7 +133,7 @@ defmodule Fathom.Shard.StmtCacheBytesTest do
       before =
         Map.new(sqls, fn sql ->
           {:ok, r} = Connection.query(conn, sql, [1])
-          {sql, {r.columns, r.cols_encoded}}
+          {sql, {r.columns, r.col_meta, r.cols_encoded}}
         end)
 
       live_words = :erts_debug.size(Process.get({Connection, :stmt_cache, conn}))
@@ -155,7 +155,7 @@ defmodule Fathom.Shard.StmtCacheBytesTest do
 
           Map.new(sqls, fn sql ->
             {:ok, r} = Connection.query(conn, sql, [1])
-            {sql, {r.columns, r.cols_encoded}}
+            {sql, {r.columns, r.col_meta, r.cols_encoded}}
           end)
           |> then(&{&1, Connection.detach_statements(conn)})
         end)
@@ -185,7 +185,8 @@ defmodule Fathom.Shard.StmtCacheBytesTest do
       {:ok, r1} = Connection.query(conn, sql, [1])
       assert length(r1.columns) == length(r0.columns) + 1
       assert List.last(r1.columns) == "extra"
-      assert r1.cols_encoded == Filo.StmtResult.encode_cols(r1.columns) |> flatten()
+      assert List.last(r1.col_meta) == %{name: "extra", decltype: "TEXT"}
+      assert r1.cols_encoded == Filo.StmtResult.encode_cols(r1.col_meta) |> flatten()
       Connection.close(conn)
     end
   end

@@ -20,6 +20,8 @@ defmodule Fathom.ShardExecutorScriptSchemaGenTest do
   alias Fathom.Test.Env
   alias Filo.{Stmt, StmtResult}
 
+  @id_x [%{name: "id", decltype: "INTEGER"}, %{name: "x", decltype: "TEXT"}]
+
   setup do
     shard = "scriptgen_#{System.unique_integer([:positive])}"
 
@@ -51,7 +53,7 @@ defmodule Fathom.ShardExecutorScriptSchemaGenTest do
            "columns #{inspect(cols)} over row #{inspect(row)}: the stream kept a column list " <>
              "cached before the script's DDL"
 
-    assert cols == ["id", "x", "y"]
+    assert cols == @id_x ++ [%{name: "y", decltype: "TEXT"}]
   end
 
   for pooled? <- [false, true] do
@@ -63,7 +65,7 @@ defmodule Fathom.ShardExecutorScriptSchemaGenTest do
       seed!(writer)
 
       {:ok, first} = ShardExecutor.open(shard)
-      assert %StmtResult{cols: ["id", "x"], rows: [[1, "hello"]]} = run!(first, "SELECT * FROM t")
+      assert %StmtResult{cols: @id_x, rows: [[1, "hello"]]} = run!(first, "SELECT * FROM t")
 
       sibling =
         if unquote(pooled?) do
@@ -97,7 +99,7 @@ defmodule Fathom.ShardExecutorScriptSchemaGenTest do
     {:ok, writer} = ShardExecutor.open(shard)
     seed!(writer)
     {:ok, sibling} = ShardExecutor.open(shard)
-    assert %StmtResult{cols: ["id", "x"]} = run!(sibling, "SELECT * FROM t")
+    assert %StmtResult{cols: @id_x} = run!(sibling, "SELECT * FROM t")
 
     assert {:error, %Filo.Error{}} =
              ShardExecutor.execute_sequence(
@@ -125,7 +127,7 @@ defmodule Fathom.ShardExecutorScriptSchemaGenTest do
              )
 
     # Inside the window the committed schema is still two columns, and the sibling re-caches it.
-    assert %StmtResult{cols: ["id", "x"], rows: [[1, "hello"]]} = run!(sibling, "SELECT * FROM t")
+    assert %StmtResult{cols: @id_x, rows: [[1, "hello"]]} = run!(sibling, "SELECT * FROM t")
 
     run!(writer, "COMMIT")
     assert_widened(run!(sibling, "SELECT * FROM t"))

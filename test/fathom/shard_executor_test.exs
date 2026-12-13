@@ -45,7 +45,7 @@ defmodule Fathom.ShardExecutorTest do
 
     assert {:ok,
             %StmtResult{
-              cols: ["v"],
+              cols: [%{name: "v", decltype: "TEXT"}],
               rows: [["alice"]],
               affected_row_count: 0,
               last_insert_rowid: nil
@@ -169,7 +169,12 @@ defmodule Fathom.ShardExecutorTest do
       ShardExecutor.execute(conn, stmt("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)"))
 
     assert {:ok,
-            %StmtResult{cols: ["id"], rows: [[1]], affected_row_count: 1, last_insert_rowid: 1}} =
+            %StmtResult{
+              cols: [%{name: "id", decltype: "INTEGER"}],
+              rows: [[1]],
+              affected_row_count: 1,
+              last_insert_rowid: 1
+            }} =
              ShardExecutor.execute(conn, stmt("INSERT INTO t (v) VALUES ('a') RETURNING id"))
 
     ShardExecutor.close(conn)

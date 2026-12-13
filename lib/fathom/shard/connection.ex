@@ -1133,7 +1133,10 @@ defmodule Fathom.Shard.Connection do
 
   @doc """
   Runs `sql` (with native-value `args`) on `conn`, returning native Elixir values
-  in `{:ok, %{columns, rows, num_changes, last_insert_rowid}}` or `{:error, _}`.
+  in `{:ok, %{columns, col_meta, cols_encoded, rows, num_changes, last_insert_rowid}}` or
+  `{:error, _}`. `columns` is the bare names; `col_meta` the same columns as
+  `%{name:, decltype:}` (the declared type, nil without the extension), which is what goes on the
+  Hrana wire.
 
   `deadline: true` bounds the statement by `:query_timeout_ms`. Only CLIENT SQL passes it — see
   the comment in the body for why fathom's own statements do not.
@@ -1247,7 +1250,7 @@ defmodule Fathom.Shard.Connection do
     # A 4-tuple with a plain pattern, not a 3-tuple plus a guard. A `with` whose pattern carries a
     # guard lets the unmatched value fall through as the function's return, which dialyzer caught
     # as `{:ok, _, _} | {:refresh, reference(), [any()]}` escaping `query/4`'s spec.
-    with {:ok, stmt, columns, cols_encoded, refresh_columns?} <-
+    with {:ok, stmt, columns, col_meta, cols_encoded, refresh_columns?} <-
            cached_stmt(conn, sql, deadline_at) do
       # The statement is owned by this connection's cache and must leave here RESET (sqlite3_reset
       # ends the execution, releasing its locks / read-transaction hold, while keeping the compiled
@@ -1275,10 +1278,17 @@ defmodule Fathom.Shard.Connection do
           # 2026-08-26 #7). Only on the `:refresh` path — a DDL happened somewhere since this
           # statement was cached — so the ordinary hit pays nothing. See `cached_stmt/2` for why
           # this cannot be done any earlier.
-          {columns, cols_encoded} =
+          {columns, col_meta, cols_encoded} =
             if refresh_columns?,
-              do: refreshed_columns(conn, stmt, sql, columns, cols_encoded, refresh_columns?),
-              else: {columns, cols_encoded}
+              do:
+                refreshed_columns(
+                  conn,
+                  stmt,
+                  sql,
+                  {columns, col_meta, cols_encoded},
+                  refresh_columns?
+                ),
+              else: {columns, col_meta, cols_encoded}
 
           # `sqlite3_changes()` is a dirty-NIF dispatch. `ShardExecutor.wrote?/2` ignores it for a
           # read-verb statement that returns columns (it answers `false` before looking), and
@@ -1315,7 +1325,10 @@ defmodule Fathom.Shard.Connection do
           {:ok,
            %{
              columns: columns,
-             # Wire form of `columns`, cached beside them (expert review 2026-10-19 #10); every
+             # The same columns with their declared types, `[%{name:, decltype:}]` — the Hrana
+             # wire's `cols`. `columns` stays the bare names its in-process consumers want.
+             col_meta: col_meta,
+             # Wire form of `col_meta`, cached beside it (expert review 2026-10-19 #10); every
              # path that replaces a cached column list replaces this with it.
              cols_encoded: cols_encoded,
              rows: rows,
@@ -1805,7 +1818,8 @@ defmodule Fathom.Shard.Connection do
   # that just returned BUSY, else 0
   # (native/fathom_udf/src/backstop.rs `fathom_busy_retry_ms`). One dispatch on the contended path.
   defp busy_retry_budget_ms(conn) do
-    with {:ok, stmt, _cols, _enc, _refresh} <- cached_stmt(conn, "SELECT fathom_busy_retry_ms()") do
+    with {:ok, stmt, _cols, _meta, _enc, _refresh} <-
+           cached_stmt(conn, "SELECT fathom_busy_retry_ms()") do
       case Sqlite3.multi_step(conn, stmt, 1) do
         {:done, [[ms]]} when is_integer(ms) ->
           {:ok, ms}
@@ -1906,27 +1920,34 @@ defmodule Fathom.Shard.Connection do
   # Re-read the column list now that the statement has stepped, and correct the cache entry so the
   # next execution takes the ordinary hit path. Falls back to the pre-step list if the read fails —
   # degrading to the old (possibly stale) answer rather than failing a query that already succeeded.
-  defp refreshed_columns(conn, stmt, sql, fallback, fallback_encoded, gen) do
+  #
+  # The declared types are re-read too (one probe step, only on this rare path: once per cached
+  # statement per SchemaGen bump). A Django `_remake_table` can keep a column's name and change its
+  # declared type, and a stale decltype makes the client run the wrong converter.
+  defp refreshed_columns(conn, stmt, sql, fallback, gen) do
     case Sqlite3.columns(conn, stmt) do
       {:ok, cols} ->
+        # Before reading the cache: the probe runs through it and may insert its own entry.
+        decltypes = decltypes_of(conn, sql)
         key = {__MODULE__, :stmt_cache, conn}
-        encoded = encode_cols(cols)
+        meta = col_meta(cols, decltypes)
+        encoded = encode_cols(meta)
 
         case Process.get(key) do
           {seq, %{^sql => {^stmt, stamp, _old_gen, bytes, packed}} = cache} ->
-            {canonical, _cols, _enc} = decoded(conn, stmt, packed, sql)
-            entry = {stmt, stamp, gen, bytes, pack(cols, encoded)}
+            {canonical, _cols, _meta, _enc} = decoded(conn, stmt, packed, sql)
+            entry = {stmt, stamp, gen, bytes, pack(cols, decltypes, encoded)}
             Process.put(key, {seq, Map.put(cache, canonical, entry)})
-            put_decoded(conn, stmt, {canonical, cols, encoded})
+            put_decoded(conn, stmt, {canonical, cols, meta, encoded})
 
           _ ->
             :ok
         end
 
-        {cols, encoded}
+        {cols, meta, encoded}
 
       _ ->
-        {fallback, fallback_encoded}
+        fallback
     end
   end
 
@@ -1958,7 +1979,10 @@ defmodule Fathom.Shard.Connection do
   # statement wider than the budget still caches. Only SQLite's side is counted: the BEAM side is a
   # few hundred bytes per entry beside it.
   @stmt_cache_bytes_default 256 * 1024
-  @memused_sql "SELECT fathom_stmt_memused(?1)"
+  @stmt_probe_sql "SELECT fathom_stmt_memused(?1), fathom_stmt_decltypes(?1)"
+
+  @typedoc "A result column with its declared type (nil for an expression or an undeclared column)."
+  @type col_meta :: %{name: String.t(), decltype: String.t() | nil}
 
   # Cache entries are `{canonical_sql, stmt, stamp}` (expert review 2026-07-24 #8). The key is
   # stored alongside the statement so the HIT path can re-put under the CANONICAL binary rather
@@ -2003,7 +2027,7 @@ defmodule Fathom.Shard.Connection do
 
     case cache do
       %{^sql => {stmt, _stamp, ^gen, bytes, packed}} ->
-        {canonical, cols, enc} = decoded(conn, stmt, packed, sql)
+        {canonical, cols, meta, enc} = decoded(conn, stmt, packed, sql)
 
         # Re-put under `canonical`, never the incoming sub-binary: a map that has grown past a
         # flatmap adopts the new key term, which would silently reinstate the pin.
@@ -2021,7 +2045,7 @@ defmodule Fathom.Shard.Connection do
           {seq + 1, Map.put(cache, canonical, {stmt, seq + 1, gen, bytes, packed})}
         )
 
-        {:ok, stmt, cols, enc, false}
+        {:ok, stmt, cols, meta, enc, false}
 
       # Hit, but the schema generation moved since this entry was prepared. Keep the statement and
       # tell the caller (the flag carries the generation read ABOVE, before any step) to re-read the
@@ -2042,26 +2066,27 @@ defmodule Fathom.Shard.Connection do
       #     schema is itself stale until a step re-reads it.
       #
       # The entry is deliberately NOT re-stamped here: if the step then fails, the entry stays
-      # stale and the next hit refreshes again. `refreshed_columns/6` re-stamps it with `gen`.
+      # stale and the next hit refreshes again. `refreshed_columns/5` re-stamps it with `gen`.
       %{^sql => {stmt, _stamp, _older_gen, _bytes, packed}} ->
-        {_canonical, cols, enc} = decoded(conn, stmt, packed, sql)
-        {:ok, stmt, cols, enc, gen}
+        {_canonical, cols, meta, enc} = decoded(conn, stmt, packed, sql)
+        {:ok, stmt, cols, meta, enc, gen}
 
       _ ->
         with {:ok, stmt} <- prepare_retrying(conn, sql, deadline_at),
              {:ok, cols} <- Sqlite3.columns(conn, stmt) do
           canonical = :binary.copy(sql)
-          bytes = stmt_bytes(conn, canonical)
+          {bytes, decltypes} = stmt_probe(conn, canonical)
           # Re-read: measuring ran a statement through this same cache (and may have cached it).
           {seq, cache} = Process.get(key, {seq, cache})
           cache = maybe_evict(conn, cache, bytes)
 
-          enc = encode_cols(cols)
-          entry = {stmt, seq + 1, gen, bytes, pack(cols, enc)}
+          meta = col_meta(cols, decltypes)
+          enc = encode_cols(meta)
+          entry = {stmt, seq + 1, gen, bytes, pack(cols, decltypes, enc)}
           Process.put(key, {seq + 1, Map.put(cache, canonical, entry)})
-          put_decoded(conn, stmt, {canonical, cols, enc})
+          put_decoded(conn, stmt, {canonical, cols, meta, enc})
 
-          {:ok, stmt, cols, enc, false}
+          {:ok, stmt, cols, meta, enc, false}
         end
     end
   end
@@ -2098,51 +2123,83 @@ defmodule Fathom.Shard.Connection do
       end)
 
   # SQLite heap held by the just-prepared statement `sql`, via the extension's
-  # `fathom_stmt_memused`. The probe statement lives in this same cache and is never measured itself
-  # (that would recurse; it is ~1.6 KiB). If the extension is not loaded (config-disabled, or a dev
-  # box without cargo) the probe cannot prepare and the size is ESTIMATED from the SQL length:
-  # measured MEMUSED runs 13-27x the SQL text across the keystone mix, so 16x keeps the bound
-  # meaningful rather than silently turning it off.
+  # `fathom_stmt_memused`, and its result columns' declared types, via `fathom_stmt_decltypes`, in
+  # ONE probe step: the miss already paid this dispatch for the bytes, so the decltypes ride it.
+  # Both find the statement by exact text, so a statement whose SQL has a tail
+  # (`"SELECT v FROM t; -- c"`, which SQLite's `sqlite3_sql` reports without the tail) is not found:
+  # its size is estimated and its decltypes are nil, as they were before fathom sent any.
+  #
+  # The probe statement lives in this same cache and is never measured itself (that would recurse;
+  # it is ~1.6 KiB). If the extension is not loaded (config-disabled, or a dev box without cargo)
+  # the probe cannot prepare: the size is ESTIMATED from the SQL length — measured MEMUSED runs
+  # 13-27x the SQL text across the keystone mix, so 16x keeps the bound meaningful rather than
+  # silently turning it off — and every decltype is nil.
   #
   # fathom's own one-row probes are not measured either (they are ~1.6 KiB each), and for
   # `fathom_busy_retry_ms()` it is a correctness rule, not a saving: that function grants a retry
   # budget only when the PREVIOUS statement on the connection is the one that yielded BUSY
-  # (src/backstop.rs), so running the memused probe in front of its first execution made every lock
+  # (src/backstop.rs), so running the probe in front of its first execution made every lock
   # wait give up at once (caught by busy_yield_test and query_bounds_test).
-  defp stmt_bytes(_conn, sql)
+  defp stmt_probe(_conn, sql)
        when sql in [
-              @memused_sql,
+              @stmt_probe_sql,
               "SELECT fathom_busy_retry_ms()",
               "SELECT fathom_conn_state()"
             ],
-       do: 0
+       do: {0, nil}
 
-  defp stmt_bytes(conn, sql) do
-    with {:ok, probe, _cols, _enc, _refresh} <- cached_stmt(conn, @memused_sql),
-         :ok <- Sqlite3.bind(probe, [sql]),
-         {:done, [[n]]} when is_integer(n) <- Sqlite3.multi_step(conn, probe, 2) do
-      n
-    else
-      _ -> 16 * byte_size(sql)
+  defp stmt_probe(conn, sql) do
+    with nil <- run_stmt_probe(conn, sql), do: {16 * byte_size(sql), nil}
+  end
+
+  # The declared types alone, for the two paths that re-read a cached statement's columns after a
+  # schema move (`refreshed_columns/5`, `reprepare_for_describe/2`). The same probe statement as
+  # the miss, so it is already cached and costs one step; a second probe text would cost each
+  # connection a cold prepare on its first refresh and a fourth cache entry. nil when the
+  # extension is not loaded or the statement is not found by its exact text.
+  defp decltypes_of(conn, sql) do
+    case run_stmt_probe(conn, sql) do
+      {_bytes, decltypes} -> decltypes
+      nil -> nil
     end
   end
+
+  defp run_stmt_probe(conn, sql) do
+    with {:ok, probe, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @stmt_probe_sql),
+         :ok <- Sqlite3.bind(probe, [sql]),
+         {:done, [[n, json]]} when is_integer(n) and is_binary(json) <-
+           Sqlite3.multi_step(conn, probe, 2) do
+      {n, Jason.decode!(json)}
+    else
+      _ -> nil
+    end
+  end
+
+  # Shares the name binaries with `cols`; nil decltypes (no extension, no exact-text match) is
+  # every column undeclared, which is the wire fathom sent before it read decltypes at all.
+  defp col_meta(cols, nil), do: Enum.map(cols, &%{name: &1, decltype: nil})
+
+  defp col_meta(cols, decltypes),
+    do: Enum.zip_with(cols, decltypes, &%{name: &1, decltype: &2})
 
   # ENTRIES CARRY THEIR COLUMNS PACKED; THE DECODED FORM IS PROCESS-LOCAL (expert review
   # 2026-10-20-2027 #20). A pooled handle's cache crosses two process boundaries per stream cycle
   # (stream -> coordinator -> next stream), each a full heap copy, and an entry's column names and
   # their wire form were most of it (~60 small terms for a 29-column statement). So an entry holds
   # them as ONE refc binary (`packed`, which copies as a pointer), and the decoded
-  # `{canonical, cols, enc}` the hit path uses lives in a separate per-process overlay keyed by the
-  # statement ref, which `detach_statements/1` simply drops. The next stream decodes each entry on
-  # its first hit (`binary_to_term`, ~1 us for 29 columns) and re-copies its canonical key from the
-  # caller's SQL (`:binary.copy/1`, as on a miss). Entries are `{stmt, stamp, gen, bytes, packed}`.
+  # `{canonical, cols, meta, enc}` the hit path uses lives in a separate per-process overlay keyed
+  # by the statement ref, which `detach_statements/1` simply drops. The next stream decodes each
+  # entry on its first hit (`binary_to_term`, ~1 us for 29 columns) and re-copies its canonical key
+  # from the caller's SQL (`:binary.copy/1`, as on a miss). Entries are
+  # `{stmt, stamp, gen, bytes, packed}`; `packed` holds the names and the declared types as two
+  # lists, and the `%{name:, decltype:}` maps are rebuilt from them on decode, not carried.
   # Measured, 64 29-column entries, pooled round trip: 110 KiB / 62-81 us carried whole -> ~8 us.
   #
   # Rejected, both measured: (a) stripping the decoded fields at detach — 20 us at 64 entries,
   # because rebuilding a >32-key map re-hashes every key and the keys are the full SQL text (~800 B
   # for a wide SELECT); (b) keeping `canonical` in the entry — the copy is not sharing-preserving,
   # so the key and the element become two refc headers, and the round trip was 14 us, not 8.
-  defp pack(cols, enc), do: :erlang.term_to_binary({cols, enc})
+  defp pack(cols, decltypes, enc), do: :erlang.term_to_binary({cols, decltypes, enc})
 
   defp decoded(conn, stmt, packed, sql) do
     case Process.get({__MODULE__, :stmt_cols, conn}) do
@@ -2150,8 +2207,8 @@ defmodule Fathom.Shard.Connection do
         decoded
 
       _ ->
-        {cols, enc} = :erlang.binary_to_term(packed)
-        decoded = {:binary.copy(sql), cols, enc}
+        {cols, decltypes, enc} = :erlang.binary_to_term(packed)
+        decoded = {:binary.copy(sql), cols, col_meta(cols, decltypes), enc}
         put_decoded(conn, stmt, decoded)
         decoded
     end
@@ -2189,8 +2246,8 @@ defmodule Fathom.Shard.Connection do
 
   # The cached wire form, flattened: `Filo.StmtResult.encode_cols/1` returns the protobuf fields as
   # a nested iolist (~590 heap words for 30 columns); one binary is 35 words plus the bytes.
-  defp encode_cols(cols) do
-    %{json: json, protobuf: pb} = StmtResult.encode_cols(cols)
+  defp encode_cols(meta) do
+    %{json: json, protobuf: pb} = StmtResult.encode_cols(meta)
     %{json: json, protobuf: IO.iodata_to_binary(pb)}
   end
 
@@ -2738,7 +2795,8 @@ defmodule Fathom.Shard.Connection do
 
   @doc """
   Introspects a statement WITHOUT running it (the Hrana `describe` request, #34): returns its result
-  column names and its bound-parameter count as `%{params: [nil, …], cols: [name, …]}`. Parameters
+  column names and its bound-parameter count as `%{params: [nil, …], cols: [name, …], col_meta:
+  [%{name:, decltype:}, …]}`. Parameters
   are reported positionally (`nil` each — exqlite exposes the count, not the names), which is what a
   libSQL client needs to know how many values to bind.
 
@@ -2759,13 +2817,13 @@ defmodule Fathom.Shard.Connection do
   describe answer is the fresh prepare's columns, exactly as the uncached describe returned.
   """
   @spec describe(reference(), String.t()) ::
-          {:ok, %{params: [nil], cols: [String.t()]}} | {:error, term()}
+          {:ok, %{params: [nil], cols: [String.t()], col_meta: [col_meta()]}} | {:error, term()}
   def describe(conn, sql) do
     case cached_stmt(conn, sql) do
-      {:ok, stmt, cols, _enc, false} ->
-        {:ok, describe_result(stmt, cols)}
+      {:ok, stmt, cols, meta, _enc, false} ->
+        {:ok, describe_result(stmt, cols, meta)}
 
-      {:ok, _stmt, _cols, _enc, gen} when is_integer(gen) ->
+      {:ok, _stmt, _cols, _meta, _enc, gen} when is_integer(gen) ->
         reprepare_for_describe(conn, sql)
 
       {:error, _} = err ->
@@ -2775,14 +2833,14 @@ defmodule Fathom.Shard.Connection do
     e in ArgumentError -> {:error, Exception.message(e)}
   end
 
-  defp describe_result(stmt, cols) do
+  defp describe_result(stmt, cols, meta) do
     count =
       case Sqlite3.bind_parameter_count(stmt) do
         n when is_integer(n) and n >= 0 -> n
         _ -> 0
       end
 
-    %{params: List.duplicate(nil, count), cols: cols}
+    %{params: List.duplicate(nil, count), cols: cols, col_meta: meta}
   end
 
   # A describe hit whose `SchemaGen` moved. `cached_stmt/3` no longer re-prepares on that hit (the
@@ -2795,17 +2853,20 @@ defmodule Fathom.Shard.Connection do
     {seq, cache} = Process.get(key, {0, %{}})
 
     with %{^sql => {old, _stamp, _gen, bytes, packed}} <- cache,
-         {canonical, _cols, _enc} = decoded(conn, old, packed, sql),
+         {canonical, _cols, _meta, _enc} = decoded(conn, old, packed, sql),
          _ = Sqlite3.release(conn, old),
          _ = drop_decoded(conn, old),
          {:ok, fresh} <- prepare_retrying(conn, canonical, nil),
          {:ok, cols} <- Sqlite3.columns(conn, fresh) do
-      enc = encode_cols(cols)
+      # Before re-reading the cache: the probe runs through it and may insert its own entry.
+      decltypes = decltypes_of(conn, canonical)
+      meta = col_meta(cols, decltypes)
+      enc = encode_cols(meta)
       {seq, cache} = Process.get(key, {seq, cache})
-      entry = {fresh, seq + 1, -1, bytes, pack(cols, enc)}
+      entry = {fresh, seq + 1, -1, bytes, pack(cols, decltypes, enc)}
       Process.put(key, {seq + 1, Map.put(cache, canonical, entry)})
-      put_decoded(conn, fresh, {canonical, cols, enc})
-      {:ok, describe_result(fresh, cols)}
+      put_decoded(conn, fresh, {canonical, cols, meta, enc})
+      {:ok, describe_result(fresh, cols, meta)}
     else
       {:error, _} = err -> err
       _ -> {:error, :describe_failed}
@@ -2960,7 +3021,7 @@ defmodule Fathom.Shard.Connection do
   @spec temp_schema_empty?(reference()) :: boolean()
   def temp_schema_empty?(conn) do
     case cached_stmt(conn, @temp_probe_sql) do
-      {:ok, stmt, _cols, _enc, _refetch?} -> Sqlite3.step(conn, stmt) == :done
+      {:ok, stmt, _cols, _meta, _enc, _refetch?} -> Sqlite3.step(conn, stmt) == :done
       {:error, _} -> false
     end
   rescue
@@ -2989,7 +3050,7 @@ defmodule Fathom.Shard.Connection do
   """
   @spec checkin_probe(reference()) :: {boolean(), boolean()}
   def checkin_probe(conn) do
-    with {:ok, stmt, _cols, _enc, _refresh} <- cached_stmt(conn, @checkin_probe_sql),
+    with {:ok, stmt, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @checkin_probe_sql),
          # One row, so the chunk size is immaterial (`@multi_step_chunk` is defined further down).
          {:done, [[<<_changes::unsigned-little-64, _rowid::signed-little-64, ac, temp_open>>]]} <-
            Sqlite3.multi_step(conn, stmt, 2) do
@@ -3122,7 +3183,8 @@ defmodule Fathom.Shard.Connection do
   # or any unexpected shape) sends the caller to the three separate NIF calls, so behaviour is
   # identical wherever the extension is absent. Rides the ordinary statement cache.
   defp fetch_conn_state(conn) do
-    with {:ok, stmt, _cols, _enc, _refresh} <- cached_stmt(conn, "SELECT fathom_conn_state()") do
+    with {:ok, stmt, _cols, _meta, _enc, _refresh} <-
+           cached_stmt(conn, "SELECT fathom_conn_state()") do
       case Sqlite3.multi_step(conn, stmt, @multi_step_chunk) do
         {:done, [[<<changes::unsigned-little-64, rowid::signed-little-64, ac, _::binary>>]]} ->
           {:ok, changes, rowid, ac == 1}

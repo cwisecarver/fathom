@@ -10,6 +10,10 @@ defmodule Fathom.Shard.ColsEncodedTest do
   produces from `cols` alone. A stale `cols_encoded` after another stream's DDL would put the OLD
   column list on the wire over NEW-width rows, the 2026-08-26 #7 mis-mapping, through the one path
   that no longer reads `cols`.
+
+  Each column carries its declared type. Symptom without it: a raw Django cursor got
+  `'2026-06-15 05:00:00'` where stock SQLite gives `datetime(...)` (and `1` for a `bool`), because
+  fathom sent `decltype: null` and the libSQL client had nothing to pick a converter by.
   """
   use ExUnit.Case, async: false
 
@@ -99,5 +103,112 @@ defmodule Fathom.Shard.ColsEncodedTest do
     assert {:ok, %StmtResult{} = third} = run(b, "SELECT * FROM t")
     assert wire(third) == wire(%{third | cols_encoded: nil})
     assert third.cols_encoded == second.cols_encoded
+  end
+
+  @decl_select "SELECT id, dt, dd, b, n, 1 + 1 AS e FROM d"
+
+  defp create_d(conn) do
+    {:ok, _} =
+      run(conn, "CREATE TABLE d (id INTEGER PRIMARY KEY, dt datetime, dd date, b bool, n)")
+  end
+
+  test "each column carries its declared type on the wire, nil for undeclared and expressions" do
+    {a, _b} = open_pair()
+    create_d(a)
+
+    # Twice: the miss (probe) path and the ordinary hit must agree.
+    for _ <- 1..2 do
+      assert {:ok, %StmtResult{} = r} = run(a, @decl_select)
+
+      assert r.cols == [
+               %{name: "id", decltype: "INTEGER"},
+               %{name: "dt", decltype: "datetime"},
+               %{name: "dd", decltype: "date"},
+               %{name: "b", decltype: "bool"},
+               %{name: "n", decltype: nil},
+               %{name: "e", decltype: nil}
+             ]
+
+      {json, _pb} = wire(r)
+      assert json =~ ~s("decltype":"datetime")
+      assert wire(r) == wire(%{r | cols_encoded: nil})
+    end
+  end
+
+  # A column added by a sibling stream's DDL reaches the cached statement through the post-step
+  # refresh, and its declared type must come with it (not nil, not a neighbour's).
+  test "the refresh after another stream's ADD COLUMN carries the new column's decltype" do
+    {a, b} = open_pair()
+    create_d(a)
+
+    assert {:ok, %StmtResult{cols: first}} = run(b, "SELECT * FROM d")
+    assert length(first) == 5
+
+    {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
+
+    assert {:ok, %StmtResult{} = second} = run(b, "SELECT * FROM d")
+    assert List.last(second.cols) == %{name: "ts", decltype: "timestamp"}
+    assert Enum.at(second.cols, 1) == %{name: "dt", decltype: "datetime"}
+    assert wire(second) == wire(%{second | cols_encoded: nil})
+  end
+
+  test "describe reports declared types" do
+    {a, _b} = open_pair()
+    create_d(a)
+
+    assert {:ok, %Filo.Describe{cols: [%{name: "dt", decltype: "datetime"}]}} =
+             ShardExecutor.describe(a, "SELECT dt FROM d")
+  end
+
+  # The reason the refresh re-reads decltypes and not only names: Django's `_remake_table` can
+  # keep a column's NAME and change its declared type. A refresh that re-read names alone would
+  # still answer `date`, and the client would run the wrong converter. Column count is unchanged,
+  # so nothing else in the result would look wrong.
+  test "a refresh after a same-name type change carries the new decltype" do
+    {a, b} = open_pair()
+    {:ok, _} = run(a, "CREATE TABLE r (c date)")
+
+    assert {:ok, %StmtResult{cols: [%{name: "c", decltype: "date"}]}} = run(b, "SELECT c FROM r")
+
+    {:ok, _} = run(a, "DROP TABLE r")
+    {:ok, _} = run(a, "CREATE TABLE r (c datetime)")
+
+    assert {:ok, %StmtResult{cols: [%{name: "c", decltype: "datetime"}]} = r} =
+             run(b, "SELECT c FROM r")
+
+    assert wire(r) == wire(%{r | cols_encoded: nil})
+  end
+
+  # A describe hit whose schema generation moved re-prepares (`reprepare_for_describe/2`) instead
+  # of taking the miss path: its decltypes come from their own re-read.
+  #
+  # `b` steps one unrelated statement after the ALTER first. A prepare on a connection that has not
+  # stepped since a sibling's DDL still sees its stale in-memory schema (names too, not just
+  # decltypes; see `cached_stmt/3`), and describe never steps, so without it this pre-existing
+  # limitation, not the decltype path, is what the test would measure.
+  test "describe after another stream's ADD COLUMN reports the new column's decltype" do
+    {a, b} = open_pair()
+    create_d(a)
+
+    assert {:ok, %Filo.Describe{cols: first}} = ShardExecutor.describe(b, "SELECT * FROM d")
+    assert length(first) == 5
+
+    {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
+    {:ok, _} = run(b, "SELECT count(*) FROM d")
+
+    assert {:ok, %Filo.Describe{cols: cols}} = ShardExecutor.describe(b, "SELECT * FROM d")
+    assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+    assert Enum.at(cols, 1) == %{name: "dt", decltype: "datetime"}
+  end
+
+  test "without the extension every decltype is nil and the query still answers" do
+    Fathom.Test.Env.put!(:sqlite_extension, false)
+    {a, _b} = open_pair()
+    create_d(a)
+
+    assert {:ok, %StmtResult{cols: cols} = r} = run(a, @decl_select)
+    assert Enum.map(cols, & &1.name) == ~w(id dt dd b n e)
+    assert Enum.all?(cols, &(&1.decltype == nil))
+    assert wire(r) == wire(%{r | cols_encoded: nil})
   end
 end

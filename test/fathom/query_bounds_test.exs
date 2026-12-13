@@ -228,11 +228,13 @@ defmodule Fathom.QueryBoundsTest do
     {:ok, _} = ShardExecutor.execute(h, stmt("INSERT INTO t VALUES (1)"))
 
     # Prime the cache: this exact SQL now has its columns memoized.
-    assert {:ok, %{cols: ["a"]}} = ShardExecutor.execute(h, stmt("SELECT * FROM t"))
+    assert {:ok, %{cols: [%{name: "a", decltype: "INTEGER"}]}} =
+             ShardExecutor.execute(h, stmt("SELECT * FROM t"))
 
     {:ok, _} = ShardExecutor.execute(h, stmt("ALTER TABLE t ADD COLUMN b TEXT"))
 
-    assert {:ok, %{cols: ["a", "b"]}} = ShardExecutor.execute(h, stmt("SELECT * FROM t")),
+    assert {:ok, %{cols: [%{name: "a", decltype: "INTEGER"}, %{name: "b", decltype: "TEXT"}]}} =
+             ShardExecutor.execute(h, stmt("SELECT * FROM t")),
            "the cached column list went stale across DDL — rows carry the new column but the " <>
              "reported shape does not"
 

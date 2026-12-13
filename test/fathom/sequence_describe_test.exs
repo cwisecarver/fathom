@@ -61,7 +61,7 @@ defmodule Fathom.SequenceDescribeTest do
       :ok = ShardExecutor.execute_sequence(h, "CREATE TABLE t (a INTEGER, b TEXT);")
 
       assert {:ok, desc} = ShardExecutor.describe(h, "SELECT a, b FROM t WHERE a = ?")
-      assert desc.cols == ["a", "b"]
+      assert desc.cols == [%{name: "a", decltype: "INTEGER"}, %{name: "b", decltype: "TEXT"}]
       assert desc.params == [nil]
       assert desc.is_readonly == true
       assert desc.is_explain == false

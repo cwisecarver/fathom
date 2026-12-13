@@ -217,9 +217,10 @@ defmodule Fathom.Shard.NifDispatchTest do
     # cookie did not. The stale-hit branch used to release + re-prepare + `columns` + memused-probe
     # (5-8 dirty dispatches and a parse per statement). SQLite's prepare_v3 statements recompile
     # themselves at step when THEIR schema moved, so the branch now keeps the statement and only
-    # re-reads the columns after the step: `multi_step` + `columns` = 2. The same-shard pin
-    # (2026-08-26 #7) proves the post-step read is still right when the schema DID change.
-    test "another shard's DDL costs a cached statement 2 dispatches, not a re-prepare", %{
+    # re-reads the columns after the step: `multi_step` + `columns` + one probe step for the
+    # declared types = 3. The same-shard pin (2026-08-26 #7) proves the post-step read is still
+    # right when the schema DID change.
+    test "another shard's DDL costs a cached statement 3 dispatches, not a re-prepare", %{
       conn: conn
     } do
       other = "test_nifd_other_#{System.unique_integer([:positive])}"
@@ -245,7 +246,9 @@ defmodule Fathom.Shard.NifDispatchTest do
       {res, total, by_fun} = count(fn -> ShardExecutor.execute(conn, select) end)
 
       assert {:ok, %StmtResult{cols: [_, _]}} = res
-      assert {total, by_fun} == {2, %{multi_step: 1, columns: 1}}
+      # The post-step column re-read, plus one step of the (already cached) statement probe that
+      # re-reads the declared types: a refresh can keep a name and change its type.
+      assert {total, by_fun} == {3, %{multi_step: 2, columns: 1}}
 
       # The refresh is one-shot: the next execution is the ordinary 1-dispatch hit.
       {_, total, _} = count(fn -> ShardExecutor.execute(conn, select) end)
@@ -255,7 +258,7 @@ defmodule Fathom.Shard.NifDispatchTest do
     test "INSERT ... RETURNING keeps affected_row_count and last_insert_rowid", %{conn: conn} do
       assert {:ok,
               %StmtResult{
-                cols: ["k"],
+                cols: [%{name: "k", decltype: "INTEGER"}],
                 rows: [[7]],
                 affected_row_count: 1,
                 last_insert_rowid: 7,
@@ -319,7 +322,7 @@ defmodule Fathom.Shard.NifDispatchTest do
       # (affected_row_count is 0 for this shape both before and after this change: `dml?/1` is
       # leading-keyword only, so to_stmt_result reports a CTE-prefixed write as read-only. The
       # shard-dirtying classification is what depends on `changes`, and is asserted below.)
-      assert {:ok, %StmtResult{cols: ["k"], rows: [[5]]}} =
+      assert {:ok, %StmtResult{cols: [%{name: "k", decltype: "INTEGER"}], rows: [[5]]}} =
                ShardExecutor.execute(
                  conn,
                  stmt(

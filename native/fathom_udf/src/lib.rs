@@ -669,6 +669,48 @@ fn register_misc(db: &Connection, det: FunctionFlags, nondet: FunctionFlags) -> 
         Ok(unsafe { stmt_status(db, ffi::SQLITE_STMTSTATUS_REPREPARE, want.as_deref()) })
     })?;
 
+    // `fathom_stmt_decltypes(sql)`: the declared type of each result column of the prepared
+    // statement on THIS connection whose text is exactly `sql` (`sqlite3_column_decltype`), as a
+    // JSON array of strings and nulls (`["INTEGER",null,"datetime"]`; null for an expression or an
+    // undeclared column), or NULL if no such statement is prepared. Hrana's `cols[].decltype` is
+    // what a libSQL client feeds the Python sqlite3 converters (`date`, `datetime`, `bool`), so a
+    // null there turns a raw cursor's dates into strings. exqlite 0.42/0.44 binds no
+    // `sqlite3_column_decltype`, and `Fathom.Shard.Connection` folds this into the probe it
+    // already runs once per statement-cache miss, reading the statement it just prepared rather
+    // than preparing a second one. Same lookup and scope as `fathom_stmt_memused`: the calling
+    // connection's own statements, and the declared type is already visible to the tenant through
+    // `PRAGMA table_info`.
+    db.create_scalar_function("fathom_stmt_decltypes", 1, nondet, |ctx| {
+        let want: &[u8] = match ctx.get_raw(0) {
+            ValueRef::Null => return Ok(None),
+            ValueRef::Text(t) => t,
+            _ => return Err(Error::InvalidFunctionParameterType(0, Type::Text)),
+        };
+        // SAFETY: as `fathom_stmt_memused` above; the found statement is only read, and SQLite
+        // holds the connection mutex for the duration of this call.
+        let conn = unsafe { ctx.get_connection() }?;
+        let db = unsafe { conn.handle() };
+        let stmt = unsafe { find_stmt(db, want) };
+        if stmt.is_null() {
+            return Ok(None);
+        }
+        let n = unsafe { ffi::sqlite3_column_count(stmt) };
+        let mut out = String::from("[");
+        for i in 0..n {
+            if i > 0 {
+                out.push(',');
+            }
+            let p = unsafe { ffi::sqlite3_column_decltype(stmt, i) };
+            if p.is_null() {
+                out.push_str("null");
+            } else {
+                json_string(&mut out, &unsafe { std::ffi::CStr::from_ptr(p) }.to_string_lossy());
+            }
+        }
+        out.push(']');
+        Ok(Some(out))
+    })?;
+
     // `fathom_fk_on()` (expert review 2026-10-21 r7 #13a): turn foreign-key enforcement ON through
     // `sqlite3_db_config(SQLITE_DBCONFIG_ENABLE_FKEY)`, which expires the connection's prepared
     // statements only when the flag actually CHANGES. `PRAGMA foreign_keys = ON` emits OP_Expire
@@ -745,22 +787,55 @@ fn register_misc(db: &Connection, det: FunctionFlags, nondet: FunctionFlags) -> 
 ///
 /// `db` must be the live handle of the connection executing the calling statement.
 unsafe fn stmt_status(db: *mut ffi::sqlite3, op: i32, want: Option<&[u8]>) -> Option<i64> {
-    let mut total: i64 = 0;
+    match want {
+        Some(sql) => {
+            let stmt = find_stmt(db, sql);
+            (!stmt.is_null()).then(|| ffi::sqlite3_stmt_status(stmt, op, 0) as i64)
+        }
+        None => {
+            let mut total: i64 = 0;
+            let mut stmt = ffi::sqlite3_next_stmt(db, std::ptr::null_mut());
+            while !stmt.is_null() {
+                total += ffi::sqlite3_stmt_status(stmt, op, 0) as i64;
+                stmt = ffi::sqlite3_next_stmt(db, stmt);
+            }
+            Some(total)
+        }
+    }
+}
+
+/// The first statement on the connection (`sqlite3_next_stmt` order: newest first) whose
+/// `sqlite3_sql` text is byte-equal to `sql`, or null.
+///
+/// # Safety
+///
+/// `db` must be the live handle of the connection executing the calling statement.
+unsafe fn find_stmt(db: *mut ffi::sqlite3, sql: &[u8]) -> *mut ffi::sqlite3_stmt {
     let mut stmt = ffi::sqlite3_next_stmt(db, std::ptr::null_mut());
     while !stmt.is_null() {
-        let used = ffi::sqlite3_stmt_status(stmt, op, 0) as i64;
-        match want {
-            None => total += used,
-            Some(sql) => {
-                let text = ffi::sqlite3_sql(stmt);
-                if !text.is_null() && std::ffi::CStr::from_ptr(text).to_bytes() == sql {
-                    return Some(used);
-                }
-            }
+        let text = ffi::sqlite3_sql(stmt);
+        if !text.is_null() && std::ffi::CStr::from_ptr(text).to_bytes() == sql {
+            return stmt;
         }
         stmt = ffi::sqlite3_next_stmt(db, stmt);
     }
-    want.map_or(Some(total), |_| None)
+    stmt
+}
+
+/// Append `s` as a JSON string literal. A declared type is whatever text the tenant's DDL wrote
+/// (`CREATE TABLE t (c "a\"b")`), so quotes, backslashes and control characters are escaped.
+/// `serde_json` is only a dev-dependency, and this is the one JSON the extension emits.
+fn json_string(out: &mut String, s: &str) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 // ---------------------------------------------------------------------------------------------

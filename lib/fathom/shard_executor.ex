@@ -1892,11 +1892,11 @@ defmodule Fathom.ShardExecutor do
 
   defp do_describe(conn, sql) do
     case Connection.describe(conn, sql) do
-      {:ok, %{params: params, cols: cols}} ->
+      {:ok, %{params: params, col_meta: col_meta}} ->
         {:ok,
          %Describe{
            params: params,
-           cols: cols,
+           cols: col_meta,
            is_explain: explain?(sql),
            is_readonly: not (dml?(head(sql)) or ddl?(head(sql)))
          }}
@@ -2406,6 +2406,7 @@ defmodule Fathom.ShardExecutor do
   defp to_stmt_result(
          %{
            columns: cols,
+           col_meta: col_meta,
            cols_encoded: cols_encoded,
            rows: rows,
            row_count: row_count,
@@ -2417,7 +2418,10 @@ defmodule Fathom.ShardExecutor do
     read_only? = cols != [] and not dml?
 
     %StmtResult{
-      cols: cols,
+      # `%{name:, decltype:}` per column: a libSQL client feeds the decltype to its type
+      # converters (Python's `sqlite3` `date` / `datetime` / `bool`), so a null there turns a raw
+      # cursor's dates into strings.
+      cols: col_meta,
       # Pre-built wire form from the statement cache (expert review 2026-10-19 #10): filo splices
       # it instead of rebuilding a map per column on every execution.
       cols_encoded: cols_encoded,
