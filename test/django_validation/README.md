@@ -33,7 +33,9 @@ captures the migrations it serves on that shard into fleet versions.
   each column's declared type since `a1a686c3`).
 - fathom auto-captured **15 fleet versions** (`Fathom.Migrator.list/0`), one per migration, each
   named `auto-captured`, each holding its Django DDL **and** the `INSERT INTO django_migrations`
-  bookkeeping: the captured framing matches the real client.
+  bookkeeping: the captured framing matches the real client. The recorder's own
+  `CREATE TABLE django_migrations` bootstrap is still not captured: version 1 is
+  `contenttypes.0001`'s DDL plus its bookkeeping insert.
 
 The previous run (2026-06-29, Django 5.0.6 on `django-libsql` 0.1.3) captured 14 versions for the
 same 15 migrations. That stack is retired: `django-libsql` 0.1.3 breaks on Django 5.1+, and on
