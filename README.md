@@ -10,7 +10,7 @@ tenant enforced by a lease. Isolation is a **file boundary**, not a query conven
 Deleting a tenant deletes a file. Forking one is a copy.
 
 ```
-   libSQL client (django-libsql / WebSocket, libsql-experimental / HTTP)
+   libSQL client (Django via django-fathom / WebSocket, libsql-experimental / HTTP)
                          │  Hrana, shard = Host subdomain
                          ▼
    Filo.Plug / Filo.Socket  (Hrana HTTP v1/v2/v3 + WebSocket hrana1/2/3)
@@ -70,7 +70,7 @@ imports at all. See [`docs/quickstart-django.md`](docs/quickstart-django.md).
 
 ## How it works
 
-Fathom is a multi-tenant sharded data platform built on Phoenix: **one SQLite database per shard** (targeting millions), served to unchanged libSQL clients — e.g. an unchanged Django app via `django-libsql` — over the [Hrana wire protocol](https://github.com/libsql/hrana-client-ts/blob/main/HRANA_3_SPEC.md) via the [Filo](https://github.com/cwisecarver/filo) library.
+Fathom is a multi-tenant sharded data platform built on Phoenix: **one SQLite database per shard** (targeting millions), served to unchanged libSQL clients — e.g. a Django app on the [`django-fathom`](https://github.com/cwisecarver/django-fathom) backend, which is Django's own SQLite backend with the driver swapped — over the [Hrana wire protocol](https://github.com/libsql/hrana-client-ts/blob/main/HRANA_3_SPEC.md) via the [Filo](https://github.com/cwisecarver/filo) library.
 
 Filo speaks HTTP Hrana v1/v2/v3 (including cursor) and WebSocket hrana1/2/3. The Hrana listener runs on port 8080 (separate from the Phoenix dashboard on 4000). The target shard is derived from the `Host` subdomain (`acme.fathom.example` → shard `acme`), with `?db=` and `x-fathom-shard` as **dev-only** fallbacks (gated by `:allow_shard_override`, off in prod). Per-shard bearer-token auth (`Phoenix.Token`, presented as libSQL's `authToken`) is available via `HRANA_AUTH=required`; with it disabled the trust boundary is the network — the port must be LB-only-reachable (see [`docs/deploy-cluster.md`](docs/deploy-cluster.md)). `:disabled` is the dev/test default; prod refuses to boot unless `HRANA_AUTH` is set explicitly to `required` or `disabled`.
 
@@ -106,7 +106,7 @@ curl -su admin:admin -X POST http://localhost:4000/api/tenants \
   -H 'content-type: application/json' -d '{"shard_id":"acme"}'
 ```
 
-Then point any libSQL / `django-libsql` client at **`ws://acme.localhost:8080`** — the Host subdomain selects the shard. (In dev, `ws://localhost:8080` with no subdomain routes to the `demo` default shard.) See [`docs/quickstart-django.md`](docs/quickstart-django.md) for the Django walkthrough and [`docs/configuration.md`](docs/configuration.md) for every configuration knob.
+Then point any libSQL client (or Django on `django-fathom`) at **`ws://acme.localhost:8080`** — the Host subdomain selects the shard. (In dev, `ws://localhost:8080` with no subdomain routes to the `demo` default shard.) See [`docs/quickstart-django.md`](docs/quickstart-django.md) for the Django walkthrough and [`docs/configuration.md`](docs/configuration.md) for every configuration knob.
 
 ## What's built
 

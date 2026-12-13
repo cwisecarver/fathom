@@ -91,7 +91,7 @@ From a libSQL SDK (e.g. `libsql-experimental` for Python):
 
 ```python
 import libsql_experimental as libsql
-conn = libsql.connect("http://acme.localhost:8080")   # HTTP SDK; ws for django-libsql
+conn = libsql.connect("http://acme.localhost:8080")   # HTTP SDK; Django (django-fathom) uses ws
 conn.execute("CREATE TABLE IF NOT EXISTS hello (msg TEXT)")
 conn.execute("INSERT INTO hello VALUES ('from fathom')")
 print(conn.execute("SELECT msg FROM hello").fetchall())
@@ -99,7 +99,7 @@ print(conn.execute("SELECT msg FROM hello").fetchall())
 
 ## 4. Django
 
-`django-libsql` connects over WebSocket and selects the shard by Host subdomain. The end-to-end
+Django connects through the `django-fathom` backend over WebSocket and selects the shard by Host subdomain. The end-to-end
 Django on-ramp — settings, per-request tenant routing, and the migration workflow — is in
 [`../../docs/quickstart-django.md`](../../docs/quickstart-django.md).
 

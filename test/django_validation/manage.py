@@ -1,5 +1,5 @@
 #!/usr/bin/env python
-"""Django management entry point for the django-libsql ↔ fathom validation harness."""
+"""Django management entry point for the django-fathom ↔ fathom validation harness."""
 import os
 import sys
 

@@ -18,6 +18,15 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 
 ## [Unreleased]
 
+### Changed (Django compatibility, 2026-12-13)
+
+- **Hrana results now carry each column's declared type** (`decltype`), in statement results and in `describe`. A libSQL client converts by it, so a raw Django cursor gets `date`, `datetime` and `bool` objects where it used to get strings and integers, as on stock SQLite. Visible to anyone who coded around the strings. Columns with no declared type (expressions) and fathom builds without the SQL extension still send `null`. Costs about 50 bytes per column per cached statement (`served_binary_kb_per_shard` 4.74 → 6.34).
+- **The Django docs and `test/django_validation` move from `django-libsql` 0.1.3 to [`django-fathom`](https://github.com/cwisecarver/django-fathom)** (Django's own SQLite backend over `libsql-client`, plus per-request tenant routing). `django-libsql` 0.1.3 breaks on Django 5.1+, and on `libsql-client` 0.3.1 it loses data without an error (a row per 100-row `fetchmany` chunk; the outer `COMMIT` after a nested `atomic()` rolls back). Supported now: Python 3.12–3.13, Django 5.2+.
+
+### Fixed (Django compatibility, 2026-12-13)
+
+- **Django date functions accept a zone with one fixed offset.** Django sends `ZoneInfo("Etc/GMT+10")` as its bare offset, `-10`, and every `Trunc*`/`Extract*`/`__date` on it failed with `No time zone found with key -10`. The UDFs now read the offset as Django does on Python 3.11+ and fall back to the connection's zone when no zone name precedes it.
+
 ### Fixed (expert audit 2026-12-04)
 
 - **Availability: the recovery floor's `took_from` chain is no longer carried through every release.** It was copied into each released marker and never cleared, so on a replicating fleet a shard taken over twice without a successful drop between excluded two owners (and its own answer, when it was one of them) and the floor lost its spare answer: one slow peer refused cold opens for the under-quorum window. The chain now survives a release only when the holder released clean; the A -> B (dies) -> C protection is unchanged. A successful drop deletes the lock, which resets the chain, so this bit in crash storms and S3 brownouts, not on ordinary handoffs. Validated on the chaos rig with `takeover-spare` (2026-12-05): the unfixed image refuses the open for the 60 s under-quorum window, the fixed one opens at once; see `docs/runbooks/rig-arms.md` §4b.

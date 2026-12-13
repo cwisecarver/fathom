@@ -25,7 +25,7 @@ erl_crash.dump
 # logs/ is a tracked run record (measurement sweeps); its ignore policy — which
 # ephemeral output to skip — lives in logs/.gitignore.
 
-# Python virtualenv for the django-libsql validation harness (test/django_validation).
+# Python virtualenv for the Django validation harness (test/django_validation).
 /.venv/
 
 # Python bytecode artifacts.

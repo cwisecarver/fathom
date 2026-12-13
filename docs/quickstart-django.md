@@ -1,14 +1,14 @@
 # Quickstart — Django on fathom
 
-Get an unchanged Django app talking to a fathom-served tenant over `django-libsql`. This page covers
-the **single-tenant-per-Django-process** pattern — the simplest shape, and the building block for
-everything else.
+Get a Django app talking to a fathom-served tenant through the
+[`django-fathom`](https://github.com/cwisecarver/django-fathom) package. Its backend,
+`django_fathom.backend`, is Django's own SQLite backend with only the driver swapped for
+`libsql-client`, so the schema editor, introspection and SQL compilation are whatever your Django
+ships. The package also does per-request tenant routing: a `shard_id=` queryset kwarg, runtime
+shard aliases with an LRU bound, and a fail-closed database router.
 
-**Multi-tenant per-request routing is built**, just not yet packaged. The `django_fathom` package
-(runtime shard-alias registration with an LRU bound, a fail-closed database router, and a
-`shard_id=` queryset kwarg) picks a tenant's shard **per request**, and is exercised end to end
-against a real fathom. What remains open from review #16 is *distribution*: publishing it as an
-installable `fathom-django` rather than a directory each app vendors.
+This page starts with the **single-tenant-per-Django-process** pattern, the simplest shape, and
+then covers [multi-tenant routing](#multi-tenant-routing).
 
 Pairs with the eval stack ([`deploy/compose/README.md`](../deploy/compose/README.md)) and the proven
 validation harness (`test/django_validation/`).
@@ -32,23 +32,30 @@ default.)
 
 ## 2. Point Django at it
 
+```bash
+pip install "git+https://github.com/cwisecarver/django-fathom"
+```
+
+Until the package is published, install it from a checkout (`pip install -e ../django-fathom`).
+It pulls in Django (5.2 or later) and `libsql-client` 0.3.1.
+
 The only non-default thing in a stock Django project is `DATABASES`:
 
 ```python
 # settings.py
 DATABASES = {
     "default": {
-        "ENGINE": "libsql.db.backends.sqlite3",
+        "ENGINE": "django_fathom.backend",
         # Host subdomain selects the shard. ws:// = plaintext WebSocket Hrana (eval).
         "NAME": "ws://acme.localhost:8080",
         # With HRANA_AUTH=required, pass the token from step 1:
-        # "AUTH_TOKEN": os.environ["FATHOM_AUTH_TOKEN"],
+        # "OPTIONS": {"auth_token": os.environ["FATHOM_AUTH_TOKEN"]},
     }
 }
 ```
 
 For TLS (production), use `wss://acme.fathom.example` (the LB terminates TLS; see
-[`deploy-cluster.md`](deploy-cluster.md)) and set `AUTH_TOKEN` when `HRANA_AUTH=required`
+[`deploy-cluster.md`](deploy-cluster.md)) and set `auth_token` when `HRANA_AUTH=required`
 ([`auth.md`](auth.md)).
 
 ## 3. Migrate and query
@@ -82,40 +89,73 @@ cannot tolerate any old-schema read; `off` if your tenants are rarely cold and t
 fine. `async`/`inline` add a per-checkout directory read (the documented hot-path exception), so
 leave the default `off` unless you're rolling migrations.
 
-## Multi-tenant routing (the pending piece)
+## Multi-tenant routing
 
 A SaaS serves many tenants from one Django deployment. fathom's model is **one shard per tenant,
-selected by Host subdomain** — so multi-tenancy is "point this request at `ws://<tenant>.<zone>:8080`."
-The clean way to do that per-request (a Django database router / connection-per-tenant keyed on the
-request's tenant) is the `fathom-django` companion package (review #16), which isn't published yet.
+selected by Host subdomain**, so one Django database alias is one tenant. `django-fathom` registers
+those aliases at runtime and routes each query by a `shard_id=` passed in ordinary queryset
+parameters:
 
-Until then, the supported patterns are:
-- **One Django process per tenant** (or per tenant group), each with its `NAME` pointed at that
-  tenant's subdomain. Simple and fully working today.
-- **A hand-rolled router** that swaps the connection's Host per request. Possible with
-  `django-libsql`, but you own the routing/pooling — the companion package is what will make this
-  turnkey.
+```python
+# settings.py
+# No default database: a query that names no shard is an error, not a silent read of a shared one.
+DATABASES = {"default": {}}
+DATABASE_ROUTERS = ["django_fathom.router.ShardRouter"]
+FATHOM_WS_URL = "ws://{shard_id}.localhost:8080"   # the shard id becomes the subdomain
+FATHOM_MAX_ALIASES = 100                            # LRU cap on live tenant aliases
+
+# models.py
+from django_fathom import TenantManager
+
+class Project(models.Model):
+    name = models.CharField(max_length=200)
+    objects = TenantManager()
+
+# anywhere
+Project.objects.filter(shard_id="acme", name__contains="x")
+project.tasks.create(title="ship it")       # follows the instance: stays on acme, no shard_id
+```
+
+A query with no `shard_id` and no instance to inherit one from raises `ShardRequired`; relations
+across shards are refused. Migrate each tenant explicitly
+(`call_command("migrate", database=alias_for("acme"))`), or let fathom's migration engine roll a
+captured version across the fleet ([`django-migrations.md`](django-migrations.md)). With
+`HRANA_AUTH=required`, set `FATHOM_TOKEN_PROVIDER` to a callable that mints per-shard tokens from
+fathom's control plane; `django_fathom.middleware.FathomScopeMiddleware` makes each request
+read-only (`:ro` token) until a view asks for `rw`. The package README covers the connection
+lifecycle, the LRU cap's sizing rule, and ASGI.
 
 Provision/list/suspend/delete tenants through the control-plane API
 ([`tenant-lifecycle.md`](tenant-lifecycle.md), `/api/tenants`).
 
-## Known constraints (from the validation harness)
+## Known constraints
 
-`django-libsql` is an alpha community package (github.com/aaronkazah/django-libsql), which pins the
-client stack:
+- **Python 3.12 or 3.13.** 3.14 removed `sqlite3.dbapi2.version`, which `libsql-client` 0.3.1
+  reads at import.
+- **Django 5.2 or later.** Django 5.0 and earlier introspect constraints with double-quoted string
+  literals, which fathom's SQLite rejects (it is built with `SQLITE_DQS=0`, SQLite's
+  recommendation).
+- **`libsql-client` 0.3.1 exactly.** `django_fathom.backend` works around two bugs in it that lose
+  data without an error: `fetchmany` drops the row after each full 100-row chunk, and after a
+  nested `atomic()` rolls back the driver skips the outer `COMMIT`.
+- **Do not use `django-libsql` 0.1.3.** It runs on that same driver without either fix, and it
+  breaks on Django 5.1+ (`index_together`). Earlier versions of this page recommended it.
 
-- **Python 3.12** — 3.13 deprecated / 3.14 removed `sqlite3.dbapi2.version`, which `libsql-client`
-  0.3.1 imports (fails at import on 3.13+).
-- **Django 5.0.x** — `django-libsql` 0.1.3's schema editor references `model._meta.index_together`,
-  removed in Django 5.1 (breaks on the first `alter_field`).
+Django's own test suite was compared against stock SQLite on 2026-12-12 (19,784 tests on 6.1.4,
+18,240 on 5.2.20). Of its fathom-side differences, raw cursors returning dates and bools as
+strings and ints is fixed (fathom sends each column's declared type since `a1a686c3`; those tests
+now pass). One remains by design: a double-quoted name that matches no column is an error rather
+than a string literal (the same `SQLITE_DQS=0`). Separately, a BLOB whose bytes are valid UTF-8
+reaches a raw cursor as `str` (the backend converts it back for `BinaryField`).
 
-The end-to-end proof (an unchanged Django project migrating + doing ORM CRUD over fathom, with the
-migrations auto-captured) is `test/django_validation/` — run it as the reference integration.
+The end-to-end proof (a Django project migrating + doing ORM CRUD over fathom, with the migrations
+auto-captured, plus a 44-probe ORM parity run against stock SQLite) is `test/django_validation/`.
+Run it as the reference integration.
 
 ### Django's SQLite UDFs — supplied by `fathom_udf` (expert review #19)
 
-Django's SQLite backend registers **54** Python functions on every **client** connection. Under
-`django-libsql` the SQL crosses the wire and is compiled by **fathom's** SQLite, so for a long time
+Django's SQLite backend registers **54** Python functions on every **client** connection. Over
+Hrana the SQL crosses the wire and is compiled by **fathom's** SQLite, so for a long time
 they did not exist there: basic CRUD worked and the first date/regex lookup raised
 `OperationalError: no such function: django_date_extract`, an error that reads like a client bug.
 
@@ -144,14 +184,16 @@ Nothing to configure — an unchanged Django app gets them. `__year`, `__date`, 
 #### Timezones work, including DST
 
 The six `tzname`-taking functions need a timezone **database** server-side, and they are the ones
-ordinary apps hit first — `USE_TZ` has defaulted to `True` since Django 5.0, the version
-`django-libsql` pins. `fathom_udf` bundles the IANA database (via `chrono-tz`), so there is no
+ordinary apps hit first — `USE_TZ` has defaulted to `True` since Django 5.0.
+`fathom_udf` bundles the IANA database (via `chrono-tz`), so there is no
 `/usr/share/zoneinfo` dependency and a slim container behaves like a dev box.
 
 Verified against Django's own behaviour: zone conversion happens *before* truncation (so
 `TruncDay` on a UTC timestamp near midnight gives the tenant's local day), half-hour and
 quarter-hour offsets are exact, the ambiguous hour when DST ends takes the first occurrence
-(Python's `fold=0`), and the nonexistent hour when DST starts resolves rather than erroring.
+(Python's `fold=0`), and the nonexistent hour when DST starts resolves rather than erroring. A
+zone with one fixed offset, which Django sends as its bare offset (`ZoneInfo("Etc/GMT+10")` as
+`-10`), is read the way Django reads it on Python 3.11+ (fixed 2026-12-13, `c85851cd`).
 
 #### How it is loaded, and why that is safe
 
@@ -194,7 +236,7 @@ running the reference implementation rather than by hand-writing what it is beli
 
 | Suite | Compares | Cases |
 |---|---|---|
-| `native/fathom_udf/tests/oracle.rs` | each `_sqlite_*` function's return value | 12,501 |
+| `native/fathom_udf/tests/oracle.rs` | each `_sqlite_*` function's return value | 13,893 |
 | `native/fathom_udf/tests/re_oracle.rs` | `regexp` against CPython's `re.search` | 18,839 |
 | `test/fathom/django_sql_parity_test.exs` | **whole queries** against Django's backend | 119 |
 
@@ -368,9 +410,12 @@ term*; steady-state (warm) requests are not on this curve at all. A 100–300 ms
    `CONN_MAX_AGE=None` (persistent connections) so a worker reuses one stream across requests and
    only the *first* request per worker pays stream setup:
    ```python
-   DATABASES = {"default": {"ENGINE": "libsql.db.backends.sqlite3", "NAME": "ws://acme.localhost:8080",
+   DATABASES = {"default": {"ENGINE": "django_fathom.backend", "NAME": "ws://acme.localhost:8080",
                             "CONN_MAX_AGE": None}}
    ```
+   This is for a static `DATABASES` entry. The multi-tenant package registers its runtime aliases
+   with `CONN_MAX_AGE = 0` on purpose, so its LRU bound and Django's end-of-request cleanup close
+   each tenant's WebSocket; see the package README's connection-lifecycle section.
 2. **Idle-flush timing.** A tenant goes cold after `SHARD_IDLE_MS` of no activity (flush + drop).
    Raise it so active tenants stay resident longer (fewer cold-opens) at the cost of more open
    shards per node — trade it against your node density (`docs/configuration.md`,
@@ -398,15 +443,17 @@ happen:
 ```python
 DATABASES = {
     "default": {
-        "ENGINE": "libsql.db.backends.sqlite3",
+        "ENGINE": "django_fathom.backend",
         "NAME": "ws://acme.localhost:8080",
-        # Django 5.1+: begin every transaction as BEGIN IMMEDIATE (grabs the write lock up front).
+        # Begin every transaction as BEGIN IMMEDIATE (grabs the write lock up front).
         "OPTIONS": {"transaction_mode": "IMMEDIATE"},
     }
 }
 ```
 
-On Django ≤ 5.0 (the `django-libsql` version ceiling above), issue `PRAGMA busy_timeout` /
-`BEGIN IMMEDIATE` via an init command or wrap write transactions accordingly. fathom deliberately
+This applies to a static `DATABASES` entry. `django-fathom`'s runtime tenant aliases take no extra
+`OPTIONS` today (only the auth token), so there is no way yet to set `transaction_mode` for them:
+under concurrent writers to one tenant, a read-then-write `atomic()` there can still fail with
+`SQLITE_BUSY_SNAPSHOT`. fathom deliberately
 does **not** rewrite your SQL server-side — you control the writes, so this stays a one-line client
 setting (review #18). Set it whenever a tenant sees concurrent writers.

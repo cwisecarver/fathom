@@ -42,7 +42,7 @@ Provision a tenant and point a client at it:
 ```bash
 curl -su admin:admin -X POST http://localhost:4000/api/tenants \
   -H 'content-type: application/json' -d '{"shard_id":"acme"}'
-# then connect any libSQL / django-libsql client at  ws://acme.localhost:8080
+# then connect any libSQL client (or Django on django-fathom) at  ws://acme.localhost:8080
 # (the Host subdomain selects the shard; ws://localhost:8080 → the `demo` default shard in dev)
 ```
 

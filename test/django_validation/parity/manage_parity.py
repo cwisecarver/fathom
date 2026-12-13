@@ -3,8 +3,8 @@
 
 This is the one test that uses real Django rather than a reconstruction of it. Everything else in
 the repo compares fathom against a vendored copy of Django's functions or against CPython's `re`;
-this drives the actual ORM through `django-libsql` over the Hrana wire, and the same ORM through
-Django's stock `sqlite3` backend, and diffs the results.
+this drives the actual ORM through the `django-fathom` backend over the Hrana wire, and the same
+ORM through Django's stock `sqlite3` backend, and diffs the results.
 
 Any disagreement is a query that returns different answers for an unchanged Django app — which is
 exactly the compatibility claim.
@@ -29,8 +29,9 @@ settings.configure(
     DATABASES={
         # Django's own backend — the reference.
         "default": {"ENGINE": "django.db.backends.sqlite3", "NAME": LOCAL_DB},
-        # fathom, over Hrana, through the unchanged django-libsql backend.
-        "fathom": {"ENGINE": "libsql.db.backends.sqlite3", "NAME": FATHOM_URL},
+        # fathom, over Hrana, through the django-fathom backend: Django's own SQLite backend with
+        # only the driver swapped, so the two aliases differ in nothing but where the SQL runs.
+        "fathom": {"ENGINE": "django_fathom.backend", "NAME": FATHOM_URL},
     },
     DEFAULT_AUTO_FIELD="django.db.models.AutoField",
 )

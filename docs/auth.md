@@ -7,7 +7,7 @@
 
 ## The problem it solves
 
-Fathom serves **unchanged** libSQL clients (django-libsql over WebSocket, SDKs over HTTP). So auth
+Fathom serves **unchanged** libSQL clients (Django's `django-fathom` backend over WebSocket, SDKs over HTTP). So auth
 has to ride the client's *native* credential — libSQL's `authToken` — not a custom header the client
 can't send. And it has to be **per-shard**: a token for tenant A must never open tenant B. The
 awkward part is the two transports carry the credential differently, and the WebSocket one doesn't
@@ -38,7 +38,8 @@ that shard id, so it verifies **only** for its own shard. It's presented exactly
 `authToken`:
 
 - **HTTP** — the `Authorization: Bearer <token>` header.
-- **WebSocket** — the Hrana `hello` message's `jwt` field (django-libsql's path). The token is
+- **WebSocket** — the Hrana `hello` message's `jwt` field (the Python driver's path, which
+  `django-fathom` uses; it sets the token from `OPTIONS["auth_token"]`). The token is
   **not** in the WS upgrade request.
 
 ## Why it's a callback, not a plug

@@ -154,5 +154,5 @@ in S3. The gap is only *automation* (a single drain command), not correctness.
   version matrix yet. Build-time truth: **fathom 0.2.0 builds against filo 0.1.0** (the tree checked
   out next to fathom). Pin both repos to a known-good pair in CI until Filo is published; see
   `CHANGELOG.md` for the pair each fathom release was cut against.
-- **libSQL clients.** Unchanged `django-libsql` (WebSocket) and `libsql-experimental` / SDKs (HTTP)
+- **libSQL clients.** Django on `django-fathom` (WebSocket) and `libsql-experimental` / SDKs (HTTP)
   work across a rolling deploy; a reconnect after a node restart re-opens a stream transparently.

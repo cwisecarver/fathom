@@ -2,7 +2,7 @@
 
 ## Project
 
-Fathom is a multi-tenant sharded data platform built on Phoenix: one SQLite database per shard (eventually millions), served to unchanged libSQL clients (e.g. an unchanged Django app via `django-libsql`) over the network.
+Fathom is a multi-tenant sharded data platform built on Phoenix: one SQLite database per shard (eventually millions), served to unchanged libSQL clients (e.g. a Django app on the `django-fathom` backend, which is Django's own SQLite backend over `libsql-client`) over the network.
 
 **Where the detail lives.** This section is a **map** — what exists, one line each. It is deliberately
 short because AGENTS.md is loaded into every session.
@@ -270,7 +270,7 @@ that only calls the dependency.
 ### Current data path (built)
 
 ```
-   libSQL client (django-libsql / ws, libsql-experimental / http)
+   libSQL client (Django via django-fathom / ws, libsql-experimental / http)
                           │  Hrana, shard = Host subdomain
                           ▼
    Filo.Plug / Filo.Socket  (the Filo library — Hrana over HTTP + WebSocket)

@@ -24,10 +24,10 @@ fleet DDL — so in production the template must be reachable **only by you**:
 
   ```python
   DATABASES = {"default": {
-      "ENGINE": "libsql.db.backends.sqlite3",
+      "ENGINE": "django_fathom.backend",
       "NAME": "wss://template.fathom.example",
-      "AUTH_TOKEN": os.environ["FATHOM_TEMPLATE_TOKEN"],
-      "OPTIONS": {"transaction_mode": "IMMEDIATE"},
+      "OPTIONS": {"auth_token": os.environ["FATHOM_TEMPLATE_TOKEN"],
+                  "transaction_mode": "IMMEDIATE"},
   }}
   ```
 
@@ -319,9 +319,10 @@ one tenant:
 - Once the cause is fixed, `Fathom.Migrator.retry_failed/0` un-quarantines failed shards and
   re-enqueues them to HEAD. `failed` in the status endpoint returns to 0 as they converge.
 
-## Client version ceiling
+## Client versions
 
-`django-libsql` is an alpha community backend: **Python 3.12, Django 5.0.x** (it breaks on 5.1+ —
-`index_together` was removed). Django ≥ 5.1 support means addressing or forking `django-libsql`
-(tracked as the out-of-repo companion-package work, review #16). The proven reference integration is
-`test/django_validation/`.
+Django reaches fathom through the `django-fathom` backend (Django's own SQLite backend with the
+driver swapped for `libsql-client` 0.3.1): **Python 3.12 or 3.13, Django 5.2 or later** (5.0 and
+earlier introspect constraints with double-quoted literals, which fathom's SQLite rejects). Do not
+use `django-libsql` 0.1.3: it breaks on Django 5.1+ and loses data on that driver without the
+package's workarounds. The proven reference integration is `test/django_validation/`.

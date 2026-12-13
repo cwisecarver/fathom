@@ -5,8 +5,10 @@ The one check in this repo that uses **real Django** rather than a reconstructio
 Everything else compares fathom against a vendored copy of Django's `_sqlite_*` functions
 (`native/fathom_udf/tests/oracle/`) or against CPython's `re`. Those are fast, offline, and run in
 CI — but they are all comparisons against *my model* of Django. This one runs the actual ORM
-through `django-libsql` over the Hrana wire and, in the same process, the same ORM through Django's
-stock `sqlite3` backend, then diffs the results.
+through the `django-fathom` backend over the Hrana wire and, in the same process, the same ORM
+through Django's stock `sqlite3` backend, then diffs the results. `django-fathom` is Django's own
+SQLite backend with only the driver swapped, so the two sides differ in nothing but where the SQL
+runs.
 
 A disagreement here is a query that returns different answers for an unchanged Django app, which is
 the whole compatibility claim.
@@ -27,13 +29,14 @@ the whole compatibility claim.
 
 ## Running it
 
-Needs Python 3.12 (the pins in `../requirements.txt` explain why not 3.13/3.14) and a running
-fathom with the Hrana listener up.
+Needs Python 3.12 or 3.13 (`../requirements.txt` explains the pins) and a running fathom with the
+Hrana listener up.
 
 ```bash
-# 1. a 3.12 venv with the pinned Django + django-libsql
+# 1. a 3.12 venv with the pinned Django + django-fathom
 uv venv --python 3.12 /tmp/djvenv
 uv pip install --python /tmp/djvenv/bin/python -r ../requirements.txt
+#    (until django-fathom is published: Django==6.1.4 -e <path to a django-fathom checkout>)
 
 # 2. fathom, with the Hrana listener
 MIX_ENV=dev mix phx.server
@@ -48,12 +51,13 @@ Exit 0 and `PARITY: identical on every probe.` is a pass. Any divergence is prin
 
 `FATHOM_URL` defaults to `ws://localhost:8080`, which routes to the `demo` shard via
 `:default_shard`. Point it at the machine's LAN IP if something else already holds
-`127.0.0.1:8080` — `django-libsql` rejects URL query parameters, so `?db=` is not available as an
-override here.
+`127.0.0.1:8080`: `libsql-client` rejects URL query parameters (`URL_PARAM_NOT_SUPPORTED`), so
+`?db=` is not available as an override here.
 
 ## Result
 
-**2026-08-05: 44 probes, identical on every one.**
+**2026-12-13 (Django 6.1.4, django-fathom 0.1.0): 44 probes, identical on every one.** First run
+2026-08-05 on Django 5.0.6 / `django-libsql` 0.1.3, also identical.
 
 Verified to DISCRIMINATE rather than merely pass: with the `$`-anchor translation in
 `native/fathom_udf/src/pyre.rs` deliberately disabled and the extension rebuilt, the same run

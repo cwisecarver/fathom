@@ -2,8 +2,8 @@ import Config
 
 # Reserve a template shard for migration capture. Django runs `migrate` against
 # this shard like any database; Fathom.ShardExecutor captures the emitted SQL into
-# fleet versions. In dev this is the default "demo" shard so a local django-libsql
-# client (ws://localhost:8080, which routes to "demo") drives the capture path.
+# fleet versions. In dev this is the default "demo" shard so a local Django client
+# (ws://localhost:8080, which routes to "demo"; see test/django_validation) drives the capture path.
 config :fathom, template_shard_id: "demo"
 
 # Allow the `?db=` / `x-fathom-shard` shard-selection fallbacks (curl/dev convenience).
