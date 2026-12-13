@@ -58,8 +58,6 @@ From the repo root (`fathom/`):
 # 1. Python env (once). uv installs 3.12; the harness venv lives at fathom/.venv.
 uv venv .venv --python 3.12
 uv pip install --python .venv -r test/django_validation/requirements.txt
-#    Until django-fathom is published, install it from a checkout instead:
-#    uv pip install --python .venv Django==6.1.4 -e ../django-fathom
 
 # 2. Postgres must be running and fathom_dev migrated (Oban + shard_migrations).
 mix ecto.migrate

@@ -36,8 +36,8 @@ default.)
 pip install "git+https://github.com/cwisecarver/django-fathom"
 ```
 
-Until the package is published, install it from a checkout (`pip install -e ../django-fathom`).
-It pulls in Django (5.2 or later) and `libsql-client` 0.3.1.
+It pulls in Django (5.2 or later) and `libsql-client` 0.3.1. The package is not on PyPI; the git
+URL is the install.
 
 The only non-default thing in a stock Django project is `DATABASES`:
 

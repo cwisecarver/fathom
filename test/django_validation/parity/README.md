@@ -36,7 +36,6 @@ Hrana listener up.
 # 1. a 3.12 venv with the pinned Django + django-fathom
 uv venv --python 3.12 /tmp/djvenv
 uv pip install --python /tmp/djvenv/bin/python -r ../requirements.txt
-#    (until django-fathom is published: Django==6.1.4 -e <path to a django-fathom checkout>)
 
 # 2. fathom, with the Hrana listener
 MIX_ENV=dev mix phx.server
