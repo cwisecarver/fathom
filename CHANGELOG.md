@@ -10,13 +10,26 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 
 | fathom | Filo | Notes |
 |---|---|---|
-| unreleased | **0.4.4** (Hex, `~> 0.4.4`) | Same pin as 0.4.0. |
+| unreleased | **0.4.4** (Hex, `~> 0.4.4`) | Same pin as 0.4.1. |
+| 0.4.1 | **0.4.4** (Hex, `~> 0.4.4`) | Same pin as 0.4.0. |
 | 0.4.0 | **0.4.4** (Hex, `~> 0.4.4`) | Needs 0.4.x: the coordinator drain calls `Filo.Socket.drain/1` and `Filo.Stream.drain/1` (new in 0.4.0). 0.4.4 bounds protobuf varints to 10 bytes and range-checks int64 on decode, before authorization (expert review 2026-11-07 #7). Mix will not resolve 0.5.0. |
 | 0.3.0 | **0.2.0** (path dep) | Requires Filo 0.2.0 or later: fathom uses `Filo.Client` (the chaos-rig driver) and the `:authorize` seam (`Fathom.HranaAuth`), neither of which exists in Filo 0.1.0. |
 | 0.2.0 | 0.1.0 | Filo path dep; HTTP v1/v2/v3 (+cursor) + WebSocket hrana1/2/3. |
 | 0.1.0 | 0.1.0 | Initial working slice. |
 
 ## [Unreleased]
+
+## [0.4.1] - 2026-12-13
+
+Django compatibility (column types on the wire, fixed-offset time zones, the docs on
+`django-fathom`) and the fixes from five expert audits since 0.4.0.
+
+### Upgrade notes
+
+- **No Postgres migrations, no new required settings, and the replication socket protocol is unchanged since 0.4.0.** A rolling upgrade from 0.4.0 has not been run on the chaos rig.
+- **Building from source needs Elixir 1.20** (`mix.exs` said `~> 1.15`; nothing below 1.20 was built or tested). OTP 28 is still the floor.
+- **Hrana results now carry column types.** See the first entry under Changed; a client that coded around string dates from a raw cursor sees typed values.
+- **The S3 lock body can carry `took_from`** (replication on only). It is additive, and a 0.4.0 node ignores it.
 
 ### Changed (Django compatibility, 2026-12-13)
 
@@ -35,7 +48,7 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 - **A claimed retained copy stranded by a crash is restored in production** (the reaper's listing dropped `.db.retained.open`), and its one-hour age gate reads the claim's ctime, not the retain-time mtime.
 - **A write-fence re-check now covers DDL and maintenance statements** that wait on a BUSY, not only DML.
 - **A follower seed install that fails after its files moved now holds the replica torn** (a failed directory fsync used to leave the previous replica's row over the new seed's files, still rankable by a recovery). The drop's checkpoint route deliberately has no free-space preflight (a gate was tried and removed: it saved no work and its stale gauge could refuse the final upload); `snapshot.ex` now says so.
-- **The node heartbeat's `.incarnation` file now holds every previous incarnation that has no verdict yet** (the current one last, capped at eight), instead of one nonce that the current one replaced. A raise in the previous-incarnation recheck, or a BEAM that dies before it fires, no longer loses either the predecessor or the incarnation that took locks in between; a nonce leaves the file only when its heartbeat is proven dead or gone. Old single-nonce files read as a one-entry set.
+- **The node heartbeat's `.incarnation` file now holds every previous incarnation that has no verdict yet** (the current one last, capped at eight), instead of one nonce that the current one replaced. A raise in the previous-incarnation recheck, or a BEAM that dies before it fires, no longer loses either the predecessor or the incarnation that took locks in between; a nonce leaves the file only when its heartbeat is proven dead or gone. Old single-nonce files read as a one-entry set. The file is rewritten with temp + rename, so a crash mid-write cannot leave it empty.
 - **A corrupt-copy quarantine poisons the provenance sidecar first**, so a crash between moving the `-wal` and the `.db` cannot leave a WAL-less corrupt `.db` that the next open serves warm. **The upload's inline decode proof now compares the decoded length with the plaintext it was fed**, which catches a compressor binding that drops input (the frame checksum only covers what the compressor received).
 - **Smaller:** a seeder that dies after `seed_end` no longer triggers a second follower answer; the heartbeat nonce is written even when the previous-incarnation recheck raises; an inline migrate-on-touch of a remotely held laggard queues the async job; a tenant fork waits for its lease renewer before releasing.
 
@@ -57,6 +70,13 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 - **The recovery floor excludes every owner an unclean takeover chain replaced, not only the last.** After A -> B (dies after its steal-touch) -> C, a recovery under C excluded B and counted A's empty answer toward the responder floor. The lock body now carries `took_from` (the last two owners it replaced, with replication on only; additive, old nodes ignore it), carried through renew, reclaim, rollback and release, and `Storage.floor_owners/1` hands the whole set to `Recovery`. Not validated on the chaos rig (see the audit progress file).
 - **`REPLAY_STATEMENT_TIMEOUT_MS` and `REPLAY_LIMIT_LENGTH`** (new env readers): the replay limits from this audit's first fix were app-env only, so the documented remedy for a pre-2026-10-10 oversized row was not deployable from a release.
 - **Disk:** the restore drill removes the scratch fork's retained local copy; `TempReaper` caps `.pull.dl.<n>` / `.pull.tmp.<n>` at an hour under a live coordinator; a claimed retained copy stranded by a coordinator that died before settling it is put back under the retention budget.
+
+### Fixed (expert audit 2026-11-30)
+
+- **A retained-copy claim on a copy that is already gone no longer strands a `.retained.open` marker.** A kill between removing the copy and its marker left a marker with no copy; the next open claimed it anyway, and a later dirty local copy at that path then read as a clean retained reopen, so an idle drop could delete acked writes. The claim now finishes the half-done eviction, every open settles its claim, and a discard fails before touching the copy if its marker cannot be removed.
+- **A failed lineage HEAD is transient to the migration and revert jobs.** After the 2026-11-28 fix made that HEAD fail the flush, the jobs' classifier read the new error as permanent, so an S3 brownout burned attempts and quarantined healthy shards.
+- A promotion's staged copy (`.db.promote.<n>`) stranded by a kill is reaped after an hour even under a live coordinator; it used to outlive every later coordinator of a hot shard and count against the free-space floors.
+- The full restore drill reports a lost object whose flush stamp was dropped (`absent_active`), as the read drill does; the rollout's unbuildable-version cache is keyed on the yanked versions as well as HEAD, so a yank mid-run is seen.
 
 ### Fixed (expert audit 2026-11-28)
 
@@ -81,9 +101,23 @@ against. To co-develop both repos, set `FILO_PATH=../filo` (no `mix.exs` edit).
 - A chain-jump revert retried after its cutover landed re-enqueues the climb instead of quarantining a healthy shard.
 - Shippers are restarted when their supervisor is restarted empty (previously every replicated commit waited out its deadline until a node restart); the replication accept loop pauses on `emfile`-class errors; a departed follower's stale position no longer counts toward coverage or lag; restore-drill scratch forks can no longer be re-inserted by the Recorder as permanent `active` rows.
 - `BLOCK_TENANT_DDL` can now be set from the environment (it had no reader). Off by default; see `docs/configuration.md`.
+- **A renew or a by-read release acts only on a lock that is ours by owner, epoch and claim.** They matched owner and epoch alone, and a same-owner reclaim keeps the epoch, so an old lease could renew over, or release, the reclaimer's lock. A failed read of the lock during such a release is now an error the coordinator retries, not "released".
+- **A clean retained copy whose stored object has vanished is moved aside as `.forked`, not deleted.** It is the last copy of that tenant on the node. It is still not served, and the object is not re-created from it.
+- A stopping coordinator whose lapse revalidation answers "superseded" no longer flushes and releases a lock that is not its own, and that settle is bounded to a quarter of the shutdown budget.
+- The write breaker's episode starts when the lease became invalid (`deadline - margin`), not when a coordinator first saw it, so it no longer arms a full margin after a peer could steal.
+- The flush free-space preflight charges the snapshot temp only on the route that writes one; it used to charge about twice the shard's size on a compressing backend before the route was chosen.
+- **`SKEW_DEFER_TO_STEAL_WATCH` (new, opt-in, default off):** an owner whose clock lags the store keeps writing and alarms once per episode instead of self-lapsing, when this node's steal watch is at least `ttl + steal_margin`. Boot refuses it when the node's own watch is shorter. Safe only if every node in the fleet runs the watch that wide; read its row in `docs/configuration.md` first.
+- The rollout sweep leaves out versions that cannot be built from HEAD, which had starved the buildable tail; a retirement cancelled by a revert re-arms, so an older version's retained copy no longer leaks.
+
+### Fixed
+
+- **`SchemaGen` no longer goes backwards across a restart of its process.** The generation restarted at 1, so a connection that cached a statement under an early generation and sat idle through later DDL could match it again and keep a stale column list: wrong data on the wire, though the restart is rare.
 
 ### Performance
 
+- `Shipper.connected?/1` reads one ETS row instead of a `GenServer.call` that queued behind the link's whole mailbox; a replication Session made that call once per follower, serially, on a tenant's first write after every reopen. A crashed Shipper's dead writer row is dropped at the next start, where it used to keep counting in the queue budget until the next successful connect (perf audit 2026-12-07 #7).
+- The admin RPO cache no longer invalidates whenever the watermark table changes size (on a node that opens and evicts shards it missed nearly every time); `Fleet.migrations/0` counts laggards once instead of twice; the Durability page indexes the scrape once (perf audit 2026-12-07 #9 #10 #11). Admin-only; no gated bench arm runs these.
+- `Shards.checkout` emits only the telemetry `:stop` event when OpenTelemetry spans are off (the default); the `:start` and `:exception` events had no other consumer (perf audit 2026-11-19 #6).
 - The admin collector's 10 s hot-shard pass no longer re-derives its top-20 heap's size and minimum for every shard, and `ShardLoad` is walked with `:ets.foldl` instead of `tab2list` + `Enum.map`: `observability_tick_us` 14.4 → 11.2 ms at 20k shards (perf audit 2026-11-19 #34/#35; a watch-only, worst-case arm where every one of the 20k rows is active, so a real node gains less). The audit's other micro-optimizations were measured and dropped (each moved its metric by 2% or less); see `docs/component-notes.md`.
 - `pool_budget_full` and `close_chain.depth`, emitted inside the shard coordinator on every budget-full checkin and every close, moved from `TelemetryMetricsPrometheus.Core` to `FastCounter`/`FastHistogram`: with 18 processes on one event name, 36.4 and 151.9 µs per event became 1.0 and 0.6 µs (throwaway probe; no gated bench arm reaches this path). The `/metrics` text is unchanged apart from the float `_sum` the Fast reporters already print (perf audit 2026-11-19 #20).
 - A statement whose first `;` is followed only by whitespace skips the multi-statement scanner: a ~1 KB SELECT with a trailing `;` went from 32.3-32.7 µs to 3.9-4.0 µs through `ShardExecutor.execute/2`, the same as without the `;` (three rounds each, throwaway probe; no gated bench arm shows it, its statements are 34 bytes). Any other tail still takes the unchanged scanner (perf audit 2026-11-19 #2).
