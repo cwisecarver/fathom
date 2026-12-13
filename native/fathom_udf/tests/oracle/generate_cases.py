@@ -11,7 +11,7 @@ expectations are generated from the reference implementation. Hand-written tests
 module ``#[cfg(test)]`` blocks — they document *why* a behaviour is what it is. This table
 establishes *that* it matches.
 
-    cd native/fathom_udf/tests/oracle && python3 generate_cases.py
+    cd native/fathom_udf/tests/oracle && ~/NotWork/django-fathom/.venv/bin/python generate_cases.py  # any Python 3.12+
 
 Regenerate whenever the vendored Django code in ``django_reference.py`` is updated, and commit the
 result — CI has no Python/Django dependency and reads the committed file.
@@ -22,6 +22,12 @@ import platform
 import sys
 
 import django_reference as dj
+
+if sys.version_info < (3, 12):
+    sys.exit(
+        "generate_cases.py needs Python 3.12+ (Django 6.x's floor): "
+        "time.fromisoformat accepts bare-hour offsets only from 3.11"
+    )
 
 # Zones chosen for the properties that break implementations, not for variety:
 #   UTC                 - the identity case
@@ -44,6 +50,23 @@ ZONES = [
 
 # Offset-delta tznames, the shape Django emits for `Trunc(..., tzinfo=...)`.
 DELTA_ZONES = ["UTC+05:00", "UTC-05:00", "UTC+05:30", "UTC+5", "America/New_York+02:00"]
+
+# What Django sends for a zoneinfo zone with one fixed offset (`ZoneInfo("Etc/GMT+10").tzname(None)
+# == "-10"`, via `_get_timezone_name`), plus `parse_time` edge cases on the offset half: a bare hour
+# splits on Python 3.11+, a single digit does not, "0530" is padded naively to "0530:00" (530 h),
+# an out-of-range "10:60" raises out of `split_tzname_delta`, junk that still parses as an ISO time
+# ("10Z", "10+05") splits and then fails later in `int()`, and a trailing newline passes because
+# `time_re`'s `$` matches before it and `int()` strips it.
+OFFSET_TZNAMES = [
+    "-10", "+14", "-10:00", "+05:30", "+0530", "UTC+05", "UTC+0530", "UTC-10:00",
+    "Etc/GMT+10", "Etc/GMT-5", "Africa/Porto-Novo", "UTC+5", "+00", "UTC+10.5", "UTC+10:60",
+    "UTC+25", "UTC+T10", "UTC+10Z", "UTC+10+05", "UTC+10-05:00", "UTC+10:00:00", "UTC+100000",
+    "UTC+10,5", "UTC-10+05", "-10Z", "UTC+10:00:00:5", "UTC+10:+05", "UTC+10:00\n", "-10\n",
+]
+# Tokyo: a non-UTC connection zone with no DST in 2026, so wall-clock and absolute arithmetic agree.
+# None and "" exercise the empty-name fallback (`ZoneInfo(tzname or conn_tzname)`) with no zone.
+OFFSET_CONN_TZ = ["UTC", "Asia/Tokyo", None, ""]
+OFFSET_DTS = ["2026-06-15 05:00:00", "2026-06-15 23:30:00.250000", "2026-01-01 00:00:00"]
 
 DATETIMES = [
     None,
@@ -249,6 +272,27 @@ def main():
                 call(dj._sqlite_datetime_cast_time, dt, tz, "UTC"),
             )
 
+    # ---- fixed-offset tznames ----------------------------------------------------------------
+    for tz in OFFSET_TZNAMES:
+        for conn_tz in OFFSET_CONN_TZ:
+            for dt in OFFSET_DTS:
+                for lookup in ["day", "hour"]:
+                    add(
+                        "django_datetime_trunc",
+                        (lookup, dt, tz, conn_tz),
+                        call(dj._sqlite_datetime_trunc, lookup, dt, tz, conn_tz),
+                    )
+                add(
+                    "django_datetime_cast_date",
+                    (dt, tz, conn_tz),
+                    call(dj._sqlite_datetime_cast_date, dt, tz, conn_tz),
+                )
+                add(
+                    "django_datetime_extract",
+                    ("hour", dt, tz, conn_tz),
+                    call(dj._sqlite_datetime_extract, "hour", dt, tz, conn_tz),
+                )
+
     # ---- casts over the full zone matrix -----------------------------------------------------
     for dt in DATETIMES:
         for tz in ZONES:
@@ -363,7 +407,7 @@ def main():
     meta = {
         "_meta": True,
         "generated_by": "native/fathom_udf/tests/oracle/generate_cases.py",
-        "source": "Django _functions.py (stable/5.2.x + main), vendored in django_reference.py",
+        "source": "Django 5.2.20 + 6.1.4 (identical bodies), vendored in django_reference.py",
         "python": platform.python_version(),
         "count": len(cases),
     }

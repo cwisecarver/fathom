@@ -5,11 +5,15 @@ adjusted so this file runs without Django installed):
 
   * ``django/db/backends/sqlite3/_functions.py``   — the ``_sqlite_*`` functions
   * ``django/db/backends/utils.py``                — ``typecast_date`` / ``typecast_time`` /
-                                                     ``typecast_timestamp``
-  * ``django/utils/timezone.py``                   — ``split_tzname_delta`` / ``localtime``
+                                                     ``typecast_timestamp`` / ``split_tzname_delta``
+  * ``django/utils/dateparse.py``                  — ``parse_time`` / ``time_re``
+  * ``django/utils/timezone.py``                   — ``localtime``
   * ``django/utils/duration.py``                   — ``duration_microseconds``
 
-Fetched from the ``stable/5.2.x`` and ``main`` branches on 2026-08-05.
+Fetched from tags 5.2.20 and 6.1.4 on 2026-12-12; the vendored bodies are identical in both.
+Generate with Python 3.12+ (Django 6.x's floor): ``parse_time`` leans on
+``datetime.time.fromisoformat``, which accepts a bare-hour offset such as ``"10"`` only from 3.11,
+and that decides whether Django splits ``"-10"`` into a sign and an offset.
 
 **Why a copy rather than `pip install django`:** this has to run offline, in CI, and years from
 now. Vendoring the ~150 lines that matter — with provenance — makes the oracle reproducible and
@@ -83,12 +87,12 @@ def typecast_timestamp(s):  # does NOT store time zone information
 
 
 # --------------------------------------------------------------------------------------------
-# django/utils/dateparse.py (the time_re half) + django/utils/timezone.py
+# django/utils/dateparse.py (the time_re half) + django/db/backends/utils.py + django/utils/timezone.py
 # --------------------------------------------------------------------------------------------
 
 time_re = re.compile(
     r"(?P<hour>\d{1,2}):(?P<minute>\d{1,2})"
-    r"(?::(?P<second>\d{1,2})(?:[\.,](?P<microsecond>\d{1,6})\d{0,6})?)?$"
+    r"(?::(?P<second>\d{1,2})(?:[.,](?P<microsecond>\d{1,6})\d{0,6})?)?$"
 )
 
 
@@ -101,7 +105,9 @@ def parse_time(value):
         return datetime.time.fromisoformat(value).replace(tzinfo=None)
     except ValueError:
         if match := time_re.match(value):
-            kw = {k: int(v) for k, v in match.groupdict().items() if v is not None}
+            kw = match.groupdict()
+            kw["microsecond"] = kw["microsecond"] and kw["microsecond"].ljust(6, "0")
+            kw = {k: int(v) for k, v in kw.items() if v is not None}
             return datetime.time(**kw)
 
 
@@ -153,7 +159,10 @@ def _sqlite_datetime_parse(dt, tzname=None, conn_tzname=None):
             hours, minutes = offset.split(":")
             offset_delta = timedelta(hours=int(hours), minutes=int(minutes))
             dt += offset_delta if sign == "+" else -offset_delta
-        dt = localtime(dt, zoneinfo.ZoneInfo(tzname))
+        # The tzname may originally be just the offset e.g. "+3:00",
+        # which becomes an empty string after splitting the sign and offset.
+        # In this case, use the conn_tzname as fallback.
+        dt = localtime(dt, zoneinfo.ZoneInfo(tzname or conn_tzname))
     return dt
 
 

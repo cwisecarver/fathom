@@ -283,66 +283,225 @@ fn split_fractional_seconds(s: &str) -> Option<(u32, u32)> {
     Some((seconds, micros))
 }
 
-/// `django.utils.timezone.split_tzname_delta` — splits `"America/New_York+05:00"` into
+/// `split_tzname_delta` refused the offset: Django's `parse_time` guard **raised** (the offset
+/// matched `time_re` but is out of range, e.g. `"10:60"`), and the exception escapes the query.
+#[derive(Debug, PartialEq, Eq)]
+pub struct InvalidOffset;
+
+/// `django.db.backends.utils.split_tzname_delta` — splits `"America/New_York+05:00"` into
 /// `("America/New_York", '+', "05:00")`.
 ///
 /// Uses `rsplit` on the sign (the LAST occurrence), which matters for zone names that legitimately
 /// contain one: `"Etc/GMT-5"` must not be read as zone `"Etc/GMT"` with a `-5` delta unless the
 /// remainder actually parses as a time. `+` is tried before `-`, as in Django.
-pub fn split_tzname_delta(tzname: &str) -> (&str, Option<char>, Option<String>) {
+///
+/// The guard is Django's `parse_time(offset)`, which on Python 3.11+ (Django 6.x requires 3.12)
+/// accepts a bare two-digit hour through `time.fromisoformat`. That is the shape Django actually
+/// sends for a zoneinfo zone with one fixed offset: `_get_timezone_name` is
+/// `tz.tzname(None) or str(tz)`, and `ZoneInfo("Etc/GMT+10").tzname(None) == "-10"`, which splits
+/// into `("", '-', "10:00")`; the empty name then falls back to the connection zone.
+///
+/// The offset comes back **as Django leaves it**: padded with `":00"` only when it has no colon,
+/// which is naive — `"0530"` becomes `"0530:00"`, i.e. 530 hours. That is Django's answer, so it
+/// is ours.
+pub fn split_tzname_delta(
+    tzname: &str,
+) -> Result<(&str, Option<char>, Option<String>), InvalidOffset> {
     for sign in ['+', '-'] {
         if let Some(pos) = tzname.rfind(sign) {
             let name = &tzname[..pos];
             let offset = &tzname[pos + 1..];
-            if !offset.is_empty() {
-                if let Some(normalized) = parse_offset_time(offset) {
-                    return (name, Some(sign), Some(normalized));
+            if offset.is_empty() {
+                continue;
+            }
+            match django_parse_time(offset) {
+                TimeGuard::Match => {
+                    let offset = if offset.contains(':') {
+                        offset.to_string()
+                    } else {
+                        format!("{offset}:00")
+                    };
+                    return Ok((name, Some(sign), Some(offset)));
                 }
+                TimeGuard::Raise => return Err(InvalidOffset),
+                TimeGuard::NoMatch => {}
             }
         }
     }
-    (tzname, None, None)
+    Ok((tzname, None, None))
 }
 
-/// Validate-and-normalize the offset half of a tzname delta, standing in for Django's
-/// `parse_time(offset)` followed by its `if ":" not in offset` padding.
+/// The three outcomes of Django's `parse_time` that `split_tzname_delta` can tell apart.
+#[derive(Debug, PartialEq, Eq)]
+enum TimeGuard {
+    /// Returned `None`: not a time, so the tzname is not split on this sign.
+    NoMatch,
+    /// Returned a `time`: split here.
+    Match,
+    /// Raised `ValueError` out of the `time_re` fallback (`datetime.time(hour=25, ...)`).
+    Raise,
+}
+
+/// Django's `parse_time` (`django/utils/dateparse.py`) as run on CPython 3.12: try
+/// `time.fromisoformat`, and on `ValueError` fall back to `time_re`, whose match is handed to
+/// `datetime.time(**kw)` — which raises, uncaught, for an out-of-range field.
+fn django_parse_time(s: &str) -> TimeGuard {
+    if py_time_fromisoformat(s.as_bytes()) {
+        return TimeGuard::Match;
+    }
+    match time_re(s.as_bytes()) {
+        None => TimeGuard::NoMatch,
+        Some((h, m, sec)) if h > 23 || m > 59 || sec > 59 => TimeGuard::Raise,
+        Some(_) => TimeGuard::Match,
+    }
+}
+
+/// Whether CPython 3.12's C `time.fromisoformat` accepts `s` without raising
+/// (`Modules/_datetimemodule.c`: `time_fromisoformat` → `parse_isoformat_time` →
+/// `parse_hh_mm_ss_ff`, then `new_timezone`'s ±24 h bound and `new_time`'s field ranges).
 ///
-/// Requires `HH:MM[:SS[.ffffff]]` — a **colon is mandatory**.
+/// Ported from the C, not `_pydatetime.py`: the two disagree (C accepts `"10.5"`, the pure-Python
+/// version rejects it), and CPython runs the C.
+fn py_time_fromisoformat(s: &[u8]) -> bool {
+    let s = s.strip_prefix(b"T").unwrap_or(s);
+    if s.is_empty() {
+        return false;
+    }
+    let tz = s
+        .iter()
+        .position(|&b| matches!(b, b'Z' | b'+' | b'-'))
+        .unwrap_or(s.len());
+    let Ok((rc, [hour, minute, second, _])) = parse_hh_mm_ss_ff(s, 0, tz) else {
+        return false;
+    };
+    if tz == s.len() {
+        // No offset, so trailing junk is an error.
+        if rc != 0 {
+            return false;
+        }
+    } else if s[tz] == b'Z' {
+        if at(s, tz + 1) != 0 {
+            return false;
+        }
+    } else {
+        let Ok((0, [th, tm, ts, tus])) = parse_hh_mm_ss_ff(s, tz + 1, s.len()) else {
+            return false;
+        };
+        let sign: i64 = if s[tz] == b'-' { -1 } else { 1 };
+        let secs = sign * (th as i64 * 3600 + tm as i64 * 60 + ts as i64);
+        // `tzinfo_from_isoformat_results` returns UTC when the SECONDS are zero, before
+        // `new_timezone` sees the microseconds; otherwise the offset must lie strictly inside ±24 h.
+        if secs != 0 && (secs * 1_000_000 + sign * tus as i64).abs() >= 86_400_000_000 {
+            return false;
+        }
+    }
+    hour <= 23 && minute <= 59 && second <= 59
+}
+
+/// The byte at `i`, or `0` past the end — the C reads the NUL terminator (`char c = *(p++)` one
+/// past a segment), and that read is what makes `"10:+05"` valid, so this is load-bearing.
+fn at(s: &[u8], i: usize) -> u8 {
+    s.get(i).copied().unwrap_or(0)
+}
+
+/// `parse_digits`: exactly `n` ASCII digits starting at `p`.
+fn parse_digits(s: &[u8], p: usize, n: usize) -> Option<(u32, usize)> {
+    let mut v = 0u32;
+    for i in 0..n {
+        let d = at(s, p + i).wrapping_sub(b'0');
+        if d > 9 {
+            return None;
+        }
+        v = v * 10 + d as u32;
+    }
+    Some((v, p + n))
+}
+
+/// `parse_hh_mm_ss_ff` over `s[start..end]`: `HH[:MM[:SS]]` or `HH[MM[SS]]` (the separator mode is
+/// fixed by the byte after the hour), then an optional `.`/`,` fraction of which at most six digits
+/// are read and the rest skipped. `Ok(0)` is a clean end, `Ok(1)` trailing junk, `Err` a parse
+/// failure. Returns `[hour, minute, second, microsecond]`.
+fn parse_hh_mm_ss_ff(s: &[u8], start: usize, end: usize) -> Result<(u8, [u32; 4]), ()> {
+    let mut vals = [0u32; 4];
+    let mut p = start;
+    let mut has_separator = true;
+    for i in 0..3 {
+        let (v, next) = parse_digits(s, p, 2).ok_or(())?;
+        vals[i] = v;
+        let c = at(s, next);
+        p = next + 1;
+        if i == 0 {
+            has_separator = c == b':';
+        }
+        if p >= end {
+            return Ok((u8::from(c != 0), vals));
+        } else if has_separator && c == b':' {
+            continue;
+        } else if c == b'.' || c == b',' {
+            break;
+        } else if !has_separator {
+            p -= 1;
+        } else {
+            return Err(());
+        }
+    }
+    // The C falls into the fraction parse after the third component whether or not it saw a
+    // `.`/`,`, so `"10:00:00:5"` reads the `5` as a fraction and is accepted.
+    let to_parse = (end - p).min(6);
+    let (us, mut p) = parse_digits(s, p, to_parse).ok_or(())?;
+    vals[3] = us * 10u32.pow(6 - to_parse as u32);
+    while at(s, p).is_ascii_digit() {
+        p += 1;
+    }
+    Ok((u8::from(at(s, p) != 0), vals))
+}
+
+/// Django's `time_re` — `(\d{1,2}):(\d{1,2})(?::(\d{1,2})(?:[.,](\d{1,6})\d{0,6})?)?$` under
+/// `re.match` — returning `(hour, minute, second)`. `$` also matches before one trailing `"\n"`,
+/// as Python's does.
 ///
-/// Django's guard is `parse_time(offset)`, which tries `time.fromisoformat` and falls back to
-/// `time_re`, a regex that requires `(\d{1,2}):(\d{1,2})`. A bare hour therefore does not parse,
-/// and `split_tzname_delta("UTC+5")` returns the string WHOLE — so Django goes on to
-/// `ZoneInfo("UTC+5")` and raises `ZoneInfoNotFoundError`.
-///
-/// An earlier version here accepted a bare hour on the theory that `time.fromisoformat("5")`
-/// works on Python 3.11+. It does not (ISO 8601 wants two digits), and even `"05"` is
-/// version-dependent — which is why this now matches the regex, the one behaviour that is the
-/// same on every Python. It costs nothing: Django derives these offsets from
-/// `timezone._get_timezone_name`, which always emits `±HH:MM`. Caught by the generated oracle
-/// (12 cases), not by reading.
-///
-/// Returns the offset string **as Django leaves it**, un-normalized — `"5:30"` stays `"5:30"`.
-fn parse_offset_time(offset: &str) -> Option<String> {
-    if !offset.contains(':') {
+/// ASCII digits only. Python's `\d` also takes Unicode digits (`"１０:００"` matches there), but
+/// Django never emits them and `int()` on the result is all this would feed.
+fn time_re(s: &[u8]) -> Option<(u32, u32, u32)> {
+    let s = s.strip_suffix(b"\n").unwrap_or(s);
+    let digits = |p: usize, max: usize| -> Option<(u32, usize)> {
+        let n = s[p..].iter().take(max).take_while(|b| b.is_ascii_digit()).count();
+        if n == 0 {
+            return None;
+        }
+        let v = s[p..p + n].iter().fold(0u32, |v, b| v * 10 + u32::from(b - b'0'));
+        Some((v, p + n))
+    };
+    let (hour, p) = digits(0, 2)?;
+    if at(s, p) != b':' {
         return None;
     }
-    // Validate it really is a time before accepting the split — this is Django's `parse_time`
-    // guard, and it is what keeps "Africa/Porto-Novo" from being read as a zone plus a delta.
-    typecast_time(offset).or_else(|| {
-        // `HH:MM` with no seconds is valid ISO time but not `typecast_time`'s 3-part shape.
-        let mut parts = offset.splitn(2, ':');
-        let hour: u32 = parts.next()?.trim().parse().ok()?;
-        let minute: u32 = parts.next()?.trim().parse().ok()?;
-        NaiveTime::from_hms_opt(hour, minute, 0)
-    })?;
-    Some(offset.to_string())
+    let (minute, p) = digits(p + 1, 2)?;
+    if p == s.len() {
+        return Some((hour, minute, 0));
+    }
+    if s[p] != b':' {
+        return None;
+    }
+    let (second, p) = digits(p + 1, 2)?;
+    if p == s.len() {
+        return Some((hour, minute, second));
+    }
+    if !matches!(s[p], b'.' | b',') {
+        return None;
+    }
+    let (_, p) = digits(p + 1, 6)?;
+    let rest = &s[p..];
+    (rest.len() <= 6 && rest.iter().all(u8::is_ascii_digit)).then_some((hour, minute, second))
 }
 
 /// The offset in microseconds that a normalized `"HH:MM"` delta represents.
 pub fn offset_micros(offset: &str) -> Option<i64> {
     let mut parts = offset.splitn(2, ':');
-    let hours: i64 = parts.next()?.parse().ok()?;
-    let minutes: i64 = parts.next()?.parse().ok()?;
+    // `.trim()` is Python's `int()`, which strips surrounding whitespace — reachable through
+    // `time_re`'s `$`, which lets a trailing `"\n"` through (`"UTC+10:00\n"`).
+    let hours: i64 = parts.next()?.trim().parse().ok()?;
+    let minutes: i64 = parts.next()?.trim().parse().ok()?;
     hours
         .checked_mul(MICROS_PER_HOUR)?
         .checked_add(minutes.checked_mul(MICROS_PER_MINUTE)?)
@@ -508,47 +667,101 @@ mod tests {
 
     // ---- split_tzname_delta -----------------------------------------------------------------
 
+    fn split(tzname: &str) -> (&str, Option<char>, Option<String>) {
+        split_tzname_delta(tzname).expect("Django's parse_time does not raise on this")
+    }
+
+    fn some(sign: char, offset: &str) -> (Option<char>, Option<String>) {
+        (Some(sign), Some(offset.to_string()))
+    }
+
     #[test]
     fn tzname_delta_splitting() {
+        assert_eq!(split("America/New_York"), ("America/New_York", None, None));
         assert_eq!(
-            split_tzname_delta("America/New_York"),
-            ("America/New_York", None, None)
-        );
-        assert_eq!(
-            split_tzname_delta("America/New_York+05:00"),
+            split("America/New_York+05:00"),
             ("America/New_York", Some('+'), Some("05:00".to_string()))
         );
         assert_eq!(
-            split_tzname_delta("America/New_York-03:30"),
+            split("America/New_York-03:30"),
             ("America/New_York", Some('-'), Some("03:30".to_string()))
         );
         // Un-normalized: a single-digit hour stays single-digit.
         assert_eq!(
-            split_tzname_delta("Europe/London+5:30"),
+            split("Europe/London+5:30"),
             ("Europe/London", Some('+'), Some("5:30".to_string()))
         );
     }
 
     #[test]
-    fn a_bare_hour_offset_does_not_split() {
-        // Django's `parse_time` needs a colon, so "UTC+5" is NOT ("UTC", "+", "5:00") — it stays
-        // whole and Django then fails to find a zone named "UTC+5". Accepting it here would make
-        // fathom answer a query Django itself errors on.
-        assert_eq!(split_tzname_delta("UTC+5"), ("UTC+5", None, None));
-        assert_eq!(split_tzname_delta("Etc/GMT-5"), ("Etc/GMT-5", None, None));
+    fn a_two_digit_bare_hour_splits_with_django_s_naive_padding() {
+        // Measured on Django 6.1.4 / Python 3.12.9. `time.fromisoformat` accepts a bare two-digit
+        // hour from 3.11, and Django pads any colon-less offset with ":00" — so "0530" is 530
+        // hours, and junk that fromisoformat still accepts ("10Z", "10.5") splits here and fails
+        // later in the offset arithmetic, as Django's `int()` does.
+        for (tz, name, (sign, offset)) in [
+            ("-10", "", some('-', "10:00")),
+            ("+14", "", some('+', "14:00")),
+            ("+0530", "", some('+', "0530:00")),
+            ("UTC+05", "UTC", some('+', "05:00")),
+            ("Etc/GMT+10", "Etc/GMT", some('+', "10:00")),
+            ("-10Z", "", some('-', "10Z:00")),
+            ("UTC-10+05", "UTC-10", some('+', "05:00")),
+            ("UTC+10.5", "UTC", some('+', "10.5:00")),
+        ] {
+            assert_eq!(split(tz), (name, sign, offset), "{tz}");
+        }
+    }
+
+    #[test]
+    fn a_single_digit_bare_hour_does_not_split() {
+        // "5" is not ISO 8601 (an hour is two digits) and `time_re` needs a colon, so "UTC+5"
+        // stays whole and Django then fails to find a zone named "UTC+5". Accepting it here would
+        // make fathom answer a query Django itself errors on.
+        assert_eq!(split("UTC+5"), ("UTC+5", None, None));
+        assert_eq!(split("Etc/GMT-5"), ("Etc/GMT-5", None, None));
     }
 
     #[test]
     fn a_tzname_whose_tail_is_not_a_time_is_left_whole() {
         // The `parse_time` guard is what keeps a hyphenated zone name intact.
+        assert_eq!(split("Africa/Porto-Novo"), ("Africa/Porto-Novo", None, None));
         assert_eq!(
-            split_tzname_delta("Africa/Porto-Novo"),
-            ("Africa/Porto-Novo", None, None)
-        );
-        assert_eq!(
-            split_tzname_delta("America/Port-au-Prince"),
+            split("America/Port-au-Prince"),
             ("America/Port-au-Prince", None, None)
         );
+    }
+
+    #[test]
+    fn an_out_of_range_offset_raises() {
+        // `time_re` matches "10:60", then `datetime.time(minute=60)` raises out of Django's
+        // `split_tzname_delta` — the query errors rather than the tzname staying whole.
+        assert_eq!(split_tzname_delta("UTC+10:60"), Err(InvalidOffset));
+    }
+
+    #[test]
+    fn parse_time_matches_django_on_python_3_12() {
+        // Measured on Django 6.1.4 / CPython 3.12.9: `parse_time(s)` returning a time, returning
+        // None, or raising ValueError.
+        let matches = [
+            "10", "05", "0530", "05:30", "5:30", "10:00:00", "1000", "10:0", "10.5", "10:00.5",
+            "T10", "10Z", "10+05", "10-05:00", "10:00+01", "100000", "10:00:00,5", "053000",
+            "0530.5", "10,5", "10+23:59", "10:+05", "10000000", "10:00:00:5", "10:00\n",
+        ];
+        let no_match = [
+            "5", "100", "24", "25", "99", "1", "10+24", "10.", "10:", "T", "Z", "10Z5", "1a",
+            "10\n",
+        ];
+        let raises = ["25:00", "10:60", "10:00:60"];
+        for s in matches {
+            assert_eq!(django_parse_time(s), TimeGuard::Match, "{s:?}");
+        }
+        for s in no_match {
+            assert_eq!(django_parse_time(s), TimeGuard::NoMatch, "{s:?}");
+        }
+        for s in raises {
+            assert_eq!(django_parse_time(s), TimeGuard::Raise, "{s:?}");
+        }
     }
 
     #[test]

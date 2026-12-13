@@ -1,4 +1,4 @@
-{"_meta":true,"generated_by":"native/fathom_udf/tests/oracle/generate_cases.py","source":"Django _functions.py (stable/5.2.x + main), vendored in django_reference.py","python":"3.9.6","count":12501}
+{"_meta":true,"generated_by":"native/fathom_udf/tests/oracle/generate_cases.py","source":"Django 5.2.20 + 6.1.4 (identical bodies), vendored in django_reference.py","python":"3.12.9","count":13893}
 {"func":"django_date_trunc","args":["year",null,null,null],"result":{"null":true}}
 {"func":"django_date_trunc","args":["year",null,"UTC","UTC"],"result":{"null":true}}
 {"func":"django_date_trunc","args":["year",null,"America/New_York","UTC"],"result":{"null":true}}
@@ -8454,6 +8454,1398 @@
 {"func":"django_datetime_cast_time","args":["2026-08-05 12:00:00.5","America/New_York+02:00","UTC"],"result":{"text":"10:00:00.500000"}}
 {"func":"django_datetime_cast_date","args":["2026-08-05 12:00:00.1234567","America/New_York+02:00","UTC"],"result":{"text":"2026-08-05"}}
 {"func":"django_datetime_cast_time","args":["2026-08-05 12:00:00.1234567","America/New_York+02:00","UTC"],"result":{"text":"10:00:00.123456"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10","UTC"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10","UTC"],"result":{"text":"2026-06-14 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10","UTC"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10","UTC"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10","UTC"],"result":{"text":"2026-06-15 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10","UTC"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10","UTC"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10","UTC"],"result":{"text":"2025-12-31 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10","UTC"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10","UTC"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10","Asia/Tokyo"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10","Asia/Tokyo"],"result":{"text":"2026-06-14 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10","Asia/Tokyo"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10","Asia/Tokyo"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10","Asia/Tokyo"],"result":{"text":"2026-06-15 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10","Asia/Tokyo"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10","Asia/Tokyo"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10","Asia/Tokyo"],"result":{"text":"2025-12-31 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10","Asia/Tokyo"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10","Asia/Tokyo"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+14","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+14","UTC"],"result":{"text":"2026-06-15 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+14","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+14","UTC"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+14","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+14","UTC"],"result":{"text":"2026-06-16 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+14","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+14","UTC"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+14","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+14","UTC"],"result":{"text":"2026-01-01 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+14","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+14","UTC"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+14","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+14","Asia/Tokyo"],"result":{"text":"2026-06-15 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+14","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+14","Asia/Tokyo"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+14","Asia/Tokyo"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+14","Asia/Tokyo"],"result":{"text":"2026-06-16 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+14","Asia/Tokyo"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+14","Asia/Tokyo"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+14","Asia/Tokyo"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+14","Asia/Tokyo"],"result":{"text":"2026-01-01 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+14","Asia/Tokyo"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+14","Asia/Tokyo"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+14",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+14",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10:00","UTC"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10:00","UTC"],"result":{"text":"2026-06-14 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10:00","UTC"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10:00","UTC"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10:00","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10:00","UTC"],"result":{"text":"2026-06-15 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10:00","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10:00","UTC"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10:00","UTC"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10:00","UTC"],"result":{"text":"2025-12-31 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10:00","UTC"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10:00","UTC"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10:00","Asia/Tokyo"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10:00","Asia/Tokyo"],"result":{"text":"2026-06-14 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10:00","Asia/Tokyo"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10:00","Asia/Tokyo"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10:00","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10:00","Asia/Tokyo"],"result":{"text":"2026-06-15 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10:00","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10:00","Asia/Tokyo"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10:00","Asia/Tokyo"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10:00","Asia/Tokyo"],"result":{"text":"2025-12-31 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10:00","Asia/Tokyo"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10:00","Asia/Tokyo"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10:00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+05:30","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+05:30","UTC"],"result":{"text":"2026-06-15 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+05:30","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+05:30","UTC"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+05:30","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+05:30","UTC"],"result":{"text":"2026-06-16 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+05:30","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+05:30","UTC"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+05:30","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+05:30","UTC"],"result":{"text":"2026-01-01 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+05:30","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+05:30","UTC"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+05:30","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+05:30","Asia/Tokyo"],"result":{"text":"2026-06-15 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+05:30","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+05:30","Asia/Tokyo"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+05:30","Asia/Tokyo"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+05:30","Asia/Tokyo"],"result":{"text":"2026-06-16 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+05:30","Asia/Tokyo"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+05:30","Asia/Tokyo"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+05:30","Asia/Tokyo"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+05:30","Asia/Tokyo"],"result":{"text":"2026-01-01 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+05:30","Asia/Tokyo"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+05:30","Asia/Tokyo"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+05:30",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+05:30",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+0530","UTC"],"result":{"text":"2026-07-07 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+0530","UTC"],"result":{"text":"2026-07-07 07:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+0530","UTC"],"result":{"text":"2026-07-07"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+0530","UTC"],"result":{"int":7}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+0530","UTC"],"result":{"text":"2026-07-08 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+0530","UTC"],"result":{"text":"2026-07-08 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+0530","UTC"],"result":{"text":"2026-07-08"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+0530","UTC"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+0530","UTC"],"result":{"text":"2026-01-23 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+0530","UTC"],"result":{"text":"2026-01-23 02:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+0530","UTC"],"result":{"text":"2026-01-23"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+0530","UTC"],"result":{"int":2}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+0530","Asia/Tokyo"],"result":{"text":"2026-07-07 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+0530","Asia/Tokyo"],"result":{"text":"2026-07-07 07:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+0530","Asia/Tokyo"],"result":{"text":"2026-07-07"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+0530","Asia/Tokyo"],"result":{"int":7}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+0530","Asia/Tokyo"],"result":{"text":"2026-07-08 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+0530","Asia/Tokyo"],"result":{"text":"2026-07-08 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+0530","Asia/Tokyo"],"result":{"text":"2026-07-08"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+0530","Asia/Tokyo"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+0530","Asia/Tokyo"],"result":{"text":"2026-01-23 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+0530","Asia/Tokyo"],"result":{"text":"2026-01-23 02:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+0530","Asia/Tokyo"],"result":{"text":"2026-01-23"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+0530","Asia/Tokyo"],"result":{"int":2}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+0530",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+05","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+05","UTC"],"result":{"text":"2026-06-15 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+05","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+05","UTC"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+05","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+05","UTC"],"result":{"text":"2026-06-16 04:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+05","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+05","UTC"],"result":{"int":4}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+05","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+05","UTC"],"result":{"text":"2026-01-01 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+05","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+05","UTC"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+05","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+05","Asia/Tokyo"],"result":{"text":"2026-06-15 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+05","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+05","Asia/Tokyo"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+05","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+05","Asia/Tokyo"],"result":{"text":"2026-06-15 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+05","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+05","Asia/Tokyo"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+05","Asia/Tokyo"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+05","Asia/Tokyo"],"result":{"text":"2025-12-31 20:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+05","Asia/Tokyo"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+05","Asia/Tokyo"],"result":{"int":20}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+05",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+05",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+0530","UTC"],"result":{"text":"2026-07-07 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+0530","UTC"],"result":{"text":"2026-07-07 07:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+0530","UTC"],"result":{"text":"2026-07-07"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+0530","UTC"],"result":{"int":7}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+0530","UTC"],"result":{"text":"2026-07-08 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+0530","UTC"],"result":{"text":"2026-07-08 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+0530","UTC"],"result":{"text":"2026-07-08"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+0530","UTC"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+0530","UTC"],"result":{"text":"2026-01-23 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+0530","UTC"],"result":{"text":"2026-01-23 02:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+0530","UTC"],"result":{"text":"2026-01-23"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+0530","UTC"],"result":{"int":2}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-07-06 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-07-06 22:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-07-06"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+0530","Asia/Tokyo"],"result":{"int":22}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-07-07 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-07-07 16:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-07-07"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+0530","Asia/Tokyo"],"result":{"int":16}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-01-22 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-01-22 17:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+0530","Asia/Tokyo"],"result":{"text":"2026-01-22"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+0530","Asia/Tokyo"],"result":{"int":17}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+0530",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+0530",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10:00","UTC"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10:00","UTC"],"result":{"text":"2026-06-14 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10:00","UTC"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10:00","UTC"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10:00","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00","UTC"],"result":{"text":"2026-06-15 13:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10:00","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00","UTC"],"result":{"int":13}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10:00","UTC"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10:00","UTC"],"result":{"text":"2025-12-31 14:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10:00","UTC"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10:00","UTC"],"result":{"int":14}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10:00","Asia/Tokyo"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10:00","Asia/Tokyo"],"result":{"text":"2026-06-14 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10:00","Asia/Tokyo"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10:00","Asia/Tokyo"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10:00","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00","Asia/Tokyo"],"result":{"text":"2026-06-15 04:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10:00","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00","Asia/Tokyo"],"result":{"int":4}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10:00","Asia/Tokyo"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10:00","Asia/Tokyo"],"result":{"text":"2025-12-31 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10:00","Asia/Tokyo"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10:00","Asia/Tokyo"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT+10","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT+10","UTC"],"result":{"text":"2026-06-15 15:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT+10","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT+10","UTC"],"result":{"int":15}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT+10","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10","UTC"],"result":{"text":"2026-06-16 09:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT+10","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10","UTC"],"result":{"int":9}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT+10","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT+10","UTC"],"result":{"text":"2026-01-01 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT+10","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT+10","UTC"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-06-15 06:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"int":6}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10","Asia/Tokyo"],"result":{"int":0}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-01-01 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT+10","Asia/Tokyo"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT+10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT+10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT-5","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT-5","UTC"],"result":{"text":"2026-06-15 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT-5","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT-5","UTC"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT-5","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5","UTC"],"result":{"text":"2026-06-16 04:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT-5","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5","UTC"],"result":{"int":4}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT-5","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT-5","UTC"],"result":{"text":"2026-01-01 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT-5","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT-5","UTC"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2026-06-15 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2026-06-15 19:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5","Asia/Tokyo"],"result":{"int":19}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2025-12-31 20:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT-5","Asia/Tokyo"],"result":{"int":20}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT-5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Etc/GMT-5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Africa/Porto-Novo","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo","UTC"],"result":{"text":"2026-06-15 06:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Africa/Porto-Novo","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo","UTC"],"result":{"int":6}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Africa/Porto-Novo","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Africa/Porto-Novo","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo","UTC"],"result":{"int":0}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Africa/Porto-Novo","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo","UTC"],"result":{"text":"2026-01-01 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Africa/Porto-Novo","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo","UTC"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2026-06-14 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2026-06-14 21:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2026-06-14"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"int":21}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2026-06-15 15:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo","Asia/Tokyo"],"result":{"int":15}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2025-12-31 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2025-12-31 16:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"text":"2025-12-31"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo","Asia/Tokyo"],"result":{"int":16}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","Africa/Porto-Novo",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+5","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+5","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+5",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+5",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+00","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+00","UTC"],"result":{"text":"2026-06-15 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+00","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+00","UTC"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+00","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+00","UTC"],"result":{"text":"2026-06-15 23:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+00","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+00","UTC"],"result":{"int":23}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+00","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+00","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+00","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+00","UTC"],"result":{"int":0}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+00","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+00","Asia/Tokyo"],"result":{"text":"2026-06-15 05:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+00","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+00","Asia/Tokyo"],"result":{"int":5}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+00","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+00","Asia/Tokyo"],"result":{"text":"2026-06-15 23:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+00","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+00","Asia/Tokyo"],"result":{"int":23}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+00","Asia/Tokyo"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+00","Asia/Tokyo"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+00","Asia/Tokyo"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+00","Asia/Tokyo"],"result":{"int":0}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+00",null],"result":{"error":"TypeError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","+00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10.5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10.5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10.5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10.5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:60","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:60","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:60",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:60",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+25","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+25","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+25",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+25",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+T10","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+T10","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+T10",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+T10",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10-05:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10-05:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10-05:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10-05:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+100000","UTC"],"result":{"text":"2037-11-10 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+100000","UTC"],"result":{"text":"2037-11-10 21:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+100000","UTC"],"result":{"text":"2037-11-10"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+100000","UTC"],"result":{"int":21}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+100000","UTC"],"result":{"text":"2037-11-11 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+100000","UTC"],"result":{"text":"2037-11-11 15:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+100000","UTC"],"result":{"text":"2037-11-11"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+100000","UTC"],"result":{"int":15}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+100000","UTC"],"result":{"text":"2037-05-29 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+100000","UTC"],"result":{"text":"2037-05-29 16:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+100000","UTC"],"result":{"text":"2037-05-29"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+100000","UTC"],"result":{"int":16}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-11-10 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-11-10 12:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-11-10"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+100000","Asia/Tokyo"],"result":{"int":12}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-11-11 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-11-11 06:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-11-11"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+100000","Asia/Tokyo"],"result":{"int":6}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-05-29 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-05-29 07:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+100000","Asia/Tokyo"],"result":{"text":"2037-05-29"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+100000","Asia/Tokyo"],"result":{"int":7}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+100000",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+100000",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10,5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10,5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10,5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10,5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC-10+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10Z","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10Z","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10Z",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10Z",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5","UTC"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5","Asia/Tokyo"],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00:00:5",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:+05","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:+05","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:+05",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:+05",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00\n","UTC"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00\n","UTC"],"result":{"text":"2026-06-15 15:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00\n","UTC"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00\n","UTC"],"result":{"int":15}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00\n","UTC"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n","UTC"],"result":{"text":"2026-06-16 09:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00\n","UTC"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n","UTC"],"result":{"int":9}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00\n","UTC"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00\n","UTC"],"result":{"text":"2026-01-01 10:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00\n","UTC"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00\n","UTC"],"result":{"int":10}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-06-15 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-06-15 06:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-06-15"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"int":6}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-06-16 00:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-06-16"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n","Asia/Tokyo"],"result":{"int":0}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-01-01 00:00:00"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-01-01 01:00:00"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"text":"2026-01-01"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00\n","Asia/Tokyo"],"result":{"int":1}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00\n",null],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","UTC+10:00\n",""],"result":{"error":"ValueError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10\n","UTC"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10\n","Asia/Tokyo"],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10\n",null],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 05:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 05:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 05:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 05:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-06-15 23:30:00.250000","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-06-15 23:30:00.250000","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-06-15 23:30:00.250000","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-06-15 23:30:00.250000","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["day","2026-01-01 00:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_trunc","args":["hour","2026-01-01 00:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_cast_date","args":["2026-01-01 00:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
+{"func":"django_datetime_extract","args":["hour","2026-01-01 00:00:00","-10\n",""],"result":{"error":"ZoneInfoNotFoundError"}}
 {"func":"django_datetime_cast_date","args":[null,null,null],"result":{"null":true}}
 {"func":"django_datetime_cast_time","args":[null,null,null],"result":{"null":true}}
 {"func":"django_datetime_cast_date","args":[null,"UTC","UTC"],"result":{"null":true}}

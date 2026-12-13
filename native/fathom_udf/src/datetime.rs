@@ -189,8 +189,8 @@ pub fn datetime_parse(
         }
     };
 
-    let mut aware = match conn_tz {
-        Some(name) => attach(zone(name)?, naive)?,
+    let (mut aware, conn_name) = match conn_tz {
+        Some(name) => (attach(zone(name)?, naive)?, name),
         None => {
             // `timezone.localtime()` on a naive datetime raises ValueError. Reached only when a
             // tzname is supplied without a connection timezone, which Django itself does not do.
@@ -202,7 +202,9 @@ pub fn datetime_parse(
 
     if needs_convert {
         let target = tzname.expect("needs_convert implies Some");
-        let (name, sign, offset) = split_tzname_delta(target);
+        let (name, sign, offset) = split_tzname_delta(target).map_err(|_| {
+            UdfError::Type(format!("invalid time offset in time zone name {target:?}"))
+        })?;
         if let (Some(sign), Some(offset)) = (sign, offset) {
             let micros = offset_micros(&offset).ok_or_else(|| {
                 UdfError::Type(format!("could not read a time offset from {target}"))
@@ -215,7 +217,11 @@ pub fn datetime_parse(
             }
             .ok_or_else(out_of_range)?;
         }
-        aware = aware.with_timezone(&zone(name)?);
+        // Django's `ZoneInfo(tzname or conn_tzname)`: a bare offset such as "-10" (what Django
+        // sends for `ZoneInfo("Etc/GMT+10")`) splits to an EMPTY name, which means the
+        // connection zone the offset was applied to.
+        let target_zone = if name.is_empty() { conn_name } else { name };
+        aware = aware.with_timezone(&zone(target_zone)?);
     }
 
     Ok(Some(Parsed::DateTime(aware.naive_local())))
@@ -732,6 +738,43 @@ mod tests {
 
     fn dt(s: &str) -> Option<&str> {
         Some(s)
+    }
+
+    // ---- fixed-offset tznames ---------------------------------------------------------------
+    //
+    // Symptom: every Django date function on a field with `tzinfo=ZoneInfo("Etc/GMT+10")` failed
+    // with "No time zone found with key -10". Django sends that zone as its `tzname(None)`, "-10";
+    // on Python 3.11+ `parse_time("10")` succeeds, so Django splits it into ("", '-', "10:00") and
+    // converts to `ZoneInfo("" or conn_tzname)`. Both halves are needed: "-10" fails without the
+    // bare-hour parse, "-10:00" without the empty-name fallback.
+    #[test]
+    fn a_fixed_offset_tzname_is_applied_to_the_connection_zone() {
+        for (tz, expected) in [
+            ("-10", "2026-06-14 00:00:00"),
+            ("+14", "2026-06-15 00:00:00"),
+            ("-10:00", "2026-06-14 00:00:00"),
+            ("UTC-10:00", "2026-06-14 00:00:00"),
+            ("America/Sao_Paulo", "2026-06-15 00:00:00"),
+            // Django parity, not intuition: on Python 3.11+ Django reads this literal as zone
+            // "Etc/GMT" plus a +10 h delta.
+            ("Etc/GMT+10", "2026-06-15 00:00:00"),
+        ] {
+            assert_eq!(
+                datetime_trunc(Some("day"), dt("2026-06-15 05:00:00"), Some(tz), Some("UTC"))
+                    .unwrap(),
+                Some(expected.to_string()),
+                "{tz}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_out_of_range_offset_errors_the_query() {
+        // Django's `parse_time("10:60")` raises out of `split_tzname_delta`; it is not a NULL.
+        assert!(
+            datetime_trunc(Some("day"), dt("2026-06-15 05:00:00"), Some("UTC+10:60"), Some("UTC"))
+                .is_err()
+        );
     }
 
     // ---- the NULL-timezone path -------------------------------------------------------------
