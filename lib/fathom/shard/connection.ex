@@ -79,14 +79,30 @@ defmodule Fathom.Shard.Connection do
 
     wal? = Keyword.get(opts, :wal?, true)
 
+    # Read BEFORE the open: SQLite loads the schema at or after it, so this connection's
+    # in-memory schema is at least as new as `gen` (see `ensure_current_schema/2`).
+    gen = Fathom.Shard.SchemaGen.current()
+
     # BEFORE `sqlite3_open` (expert review 2026-10-22 r8 #14): an armed auto-extension registers the
     # functions inside the open itself, so the mode must be settled (armed on first use) first.
     # A `case`, not a guarded `with`: the guard's fall-through value escaped the spec (dialyzer).
     case Fathom.Shard.Extension.open_mode() do
-      {:error, reason} -> {:error, reason}
-      mode -> open_configured(path, scope, tenant?, dir, guard_opts, wal?, mode)
+      {:error, reason} ->
+        {:error, reason}
+
+      mode ->
+        path
+        |> open_configured(scope, tenant?, dir, guard_opts, wal?, mode)
+        |> note_schema_gen(gen)
     end
   end
+
+  defp note_schema_gen({:ok, conn} = ok, gen) do
+    Process.put({__MODULE__, :schema_gen, conn}, gen)
+    ok
+  end
+
+  defp note_schema_gen(other, _gen), do: other
 
   defp open_configured(path, scope, tenant?, dir, guard_opts, wal?, mode) do
     case open_handle_ensuring_dir(path, scope, tenant?, dir) do
@@ -1980,6 +1996,18 @@ defmodule Fathom.Shard.Connection do
   # few hundred bytes per entry beside it.
   @stmt_cache_bytes_default 256 * 1024
   @stmt_probe_sql "SELECT fathom_stmt_memused(?1), fathom_stmt_decltypes(?1)"
+  # A statement whose step runs SQLite's schema-cookie check (`OP_Transaction`), so a connection
+  # holding a stale in-memory schema reloads it. `PRAGMA schema_version` does NOT do this
+  # (measured: the next prepare still saw the pre-ALTER table).
+  @schema_check_sql "SELECT 1 FROM sqlite_schema LIMIT 0"
+  # fathom's own one-row statements: never measured, never schema-checked in front of. For
+  # `fathom_busy_retry_ms()` that is a correctness rule (see `stmt_probe/2`).
+  @internal_sqls [
+    @stmt_probe_sql,
+    @schema_check_sql,
+    "SELECT fathom_busy_retry_ms()",
+    "SELECT fathom_conn_state()"
+  ]
 
   @typedoc "A result column with its declared type (nil for an expression or an undeclared column)."
   @type col_meta :: %{name: String.t(), decltype: String.t() | nil}
@@ -2072,6 +2100,13 @@ defmodule Fathom.Shard.Connection do
         {:ok, stmt, cols, meta, enc, gen}
 
       _ ->
+        # A cache MISS prepares against this connection's in-memory schema, which goes stale
+        # when a SIBLING stream runs DDL: only a step re-checks the schema cookie. Measured
+        # before this: after another stream's `ADD COLUMN`, a new `SELECT * FROM t` reported
+        # two column names over three-value rows, and the entry, stamped with the current
+        # generation, never refreshed. So bring the schema up to `gen` first.
+        unless sql in @internal_sqls, do: ensure_current_schema(conn, gen)
+
         with {:ok, stmt} <- prepare_retrying(conn, sql, deadline_at),
              {:ok, cols} <- Sqlite3.columns(conn, stmt) do
           canonical = :binary.copy(sql)
@@ -2140,16 +2175,29 @@ defmodule Fathom.Shard.Connection do
   # budget only when the PREVIOUS statement on the connection is the one that yielded BUSY
   # (src/backstop.rs), so running the probe in front of its first execution made every lock
   # wait give up at once (caught by busy_yield_test and query_bounds_test).
-  defp stmt_probe(_conn, sql)
-       when sql in [
-              @stmt_probe_sql,
-              "SELECT fathom_busy_retry_ms()",
-              "SELECT fathom_conn_state()"
-            ],
-       do: {0, nil}
+  defp stmt_probe(_conn, sql) when sql in @internal_sqls, do: {0, nil}
 
   defp stmt_probe(conn, sql) do
     with nil <- run_stmt_probe(conn, sql), do: {16 * byte_size(sql), nil}
+  end
+
+  # Make this connection's in-memory schema at least as new as SchemaGen `gen` (read by the caller
+  # BEFORE this runs, so a DDL racing it only makes the schema newer than recorded). Nothing to do
+  # when this process already validated the connection at `gen`: SchemaGen is node-global and
+  # bumps on every DDL, so this costs one step per connection per bump, and only on a cache miss
+  # or a describe re-prepare. Without the extension or on any error it records nothing and the
+  # caller prepares anyway (the old behaviour).
+  defp ensure_current_schema(conn, gen) do
+    key = {__MODULE__, :schema_gen, conn}
+
+    if Process.get(key) != gen do
+      with {:ok, stmt, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @schema_check_sql),
+           {:done, _} <- Sqlite3.multi_step(conn, stmt, 1) do
+        Process.put(key, gen)
+      end
+    end
+
+    :ok
   end
 
   # The declared types alone, for the two paths that re-read a cached statement's columns after a
@@ -2301,6 +2349,8 @@ defmodule Fathom.Shard.Connection do
   @spec detach_statements(reference()) :: term()
   def detach_statements(conn) do
     Process.delete({__MODULE__, :stmt_cols, conn})
+    # The next owner validates the schema on its first miss rather than trusting this one's.
+    Process.delete({__MODULE__, :schema_gen, conn})
     Process.delete({__MODULE__, :stmt_cache, conn})
   end
 
@@ -2856,6 +2906,9 @@ defmodule Fathom.Shard.Connection do
          {canonical, _cols, _meta, _enc} = decoded(conn, old, packed, sql),
          _ = Sqlite3.release(conn, old),
          _ = drop_decoded(conn, old),
+         # A describe never steps, so without this a re-prepare after a sibling's DDL compiled
+         # against the stale in-memory schema and returned the old column list.
+         :ok <- ensure_current_schema(conn, Fathom.Shard.SchemaGen.current()),
          {:ok, fresh} <- prepare_retrying(conn, canonical, nil),
          {:ok, cols} <- Sqlite3.columns(conn, fresh) do
       # Before re-reading the cache: the probe runs through it and may insert its own entry.
@@ -2915,6 +2968,7 @@ defmodule Fathom.Shard.Connection do
   @spec release_owner_state(reference()) :: :ok
   def release_owner_state(conn) do
     purge_stmt_cache(conn)
+    Process.delete({__MODULE__, :schema_gen, conn})
     stop_watchdog(conn)
     :ok
   end

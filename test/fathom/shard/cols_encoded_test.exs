@@ -180,13 +180,10 @@ defmodule Fathom.Shard.ColsEncodedTest do
   end
 
   # A describe hit whose schema generation moved re-prepares (`reprepare_for_describe/2`) instead
-  # of taking the miss path: its decltypes come from their own re-read.
-  #
-  # `b` steps one unrelated statement after the ALTER first. A prepare on a connection that has not
-  # stepped since a sibling's DDL still sees its stale in-memory schema (names too, not just
-  # decltypes; see `cached_stmt/3`), and describe never steps, so without it this pre-existing
-  # limitation, not the decltype path, is what the test would measure.
-  test "describe after another stream's ADD COLUMN reports the new column's decltype" do
+  # of taking the miss path. `b` has not stepped anything since the ALTER, so its in-memory schema
+  # is stale and a describe (which never steps) used to re-prepare against it: names AND decltypes
+  # came back pre-ALTER.
+  test "describe after another stream's ADD COLUMN reports the new column and its decltype" do
     {a, b} = open_pair()
     create_d(a)
 
@@ -194,11 +191,45 @@ defmodule Fathom.Shard.ColsEncodedTest do
     assert length(first) == 5
 
     {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
-    {:ok, _} = run(b, "SELECT count(*) FROM d")
 
     assert {:ok, %Filo.Describe{cols: cols}} = ShardExecutor.describe(b, "SELECT * FROM d")
     assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
     assert Enum.at(cols, 1) == %{name: "dt", decltype: "datetime"}
+  end
+
+  # Symptom: after a SIBLING stream's DDL, a statement this connection had never cached (a cache
+  # MISS) prepared against the connection's stale in-memory schema. `SELECT * FROM d` reported
+  # five column names over six-value rows, the 2026-08-26 #7 mis-mapping through the miss path,
+  # and the entry was stamped with the current schema generation, so it never refreshed: every
+  # later hit repeated it.
+  describe "a cache miss after another stream's DDL" do
+    setup do
+      {a, b} = open_pair()
+      create_d(a)
+      {:ok, _} = run(a, "INSERT INTO d (id) VALUES (1)")
+      # b loads the five-column schema.
+      {:ok, _} = run(b, "SELECT id FROM d")
+      {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
+      %{b: b}
+    end
+
+    test "execute reports the new columns, on the miss and on the next hit", %{b: b} do
+      for _ <- 1..2 do
+        assert {:ok, %StmtResult{cols: cols, rows: [row]} = r} = run(b, "SELECT * FROM d")
+
+        assert length(cols) == length(row),
+               "#{length(cols)} column names over #{length(row)} values"
+
+        assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+        assert wire(r) == wire(%{r | cols_encoded: nil})
+      end
+    end
+
+    test "describe reports the new columns", %{b: b} do
+      assert {:ok, %Filo.Describe{cols: cols}} = ShardExecutor.describe(b, "SELECT * FROM d")
+      assert length(cols) == 6
+      assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+    end
   end
 
   test "without the extension every decltype is nil and the query still answers" do
