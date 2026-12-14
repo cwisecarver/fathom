@@ -2104,8 +2104,11 @@ defmodule Fathom.Shard.Connection do
         # when a SIBLING stream runs DDL: only a step re-checks the schema cookie. Measured
         # before this: after another stream's `ADD COLUMN`, a new `SELECT * FROM t` reported
         # two column names over three-value rows, and the entry, stamped with the current
-        # generation, never refreshed. So bring the schema up to `gen` first.
-        unless sql in @internal_sqls, do: ensure_current_schema(conn, gen)
+        # generation, never refreshed. So bring the schema up to `gen` first, or, when that
+        # cannot be done (`schema_current?/3`), stamp the entry with a generation that never
+        # matches (-1) and have the caller re-read the columns after its step, exactly as a hit
+        # whose generation moved does: the statement recompiles itself at that step.
+        fresh? = sql in @internal_sqls or schema_current?(conn, gen, false)
 
         with {:ok, stmt} <- prepare_retrying(conn, sql, deadline_at),
              {:ok, cols} <- Sqlite3.columns(conn, stmt) do
@@ -2117,11 +2120,14 @@ defmodule Fathom.Shard.Connection do
 
           meta = col_meta(cols, decltypes)
           enc = encode_cols(meta)
-          entry = {stmt, seq + 1, gen, bytes, pack(cols, decltypes, enc)}
+
+          entry =
+            {stmt, seq + 1, if(fresh?, do: gen, else: -1), bytes, pack(cols, decltypes, enc)}
+
           Process.put(key, {seq + 1, Map.put(cache, canonical, entry)})
           put_decoded(conn, stmt, {canonical, cols, meta, enc})
 
-          {:ok, stmt, cols, meta, enc, false}
+          {:ok, stmt, cols, meta, enc, if(fresh?, do: false, else: gen)}
         end
     end
   end
@@ -2181,23 +2187,33 @@ defmodule Fathom.Shard.Connection do
     with nil <- run_stmt_probe(conn, sql), do: {16 * byte_size(sql), nil}
   end
 
-  # Make this connection's in-memory schema at least as new as SchemaGen `gen` (read by the caller
-  # BEFORE this runs, so a DDL racing it only makes the schema newer than recorded). Nothing to do
-  # when this process already validated the connection at `gen`: SchemaGen is node-global and
-  # bumps on every DDL, so this costs one step per connection per bump, and only on a cache miss
-  # or a describe re-prepare. Without the extension or on any error it records nothing and the
-  # caller prepares anyway (the old behaviour).
-  defp ensure_current_schema(conn, gen) do
+  # Whether this connection's in-memory schema is at least as new as SchemaGen `gen` (read by the
+  # caller BEFORE this runs, so a DDL racing it only makes the schema newer than recorded). True
+  # at once when this process already validated the connection at `gen`: SchemaGen is node-global
+  # and bumps on every DDL, so the validator step runs once per connection per bump, and only on a
+  # cache miss or a describe re-prepare.
+  #
+  # NOT inside an open transaction unless `txn_ok?` (describe, which has no other way to be
+  # right): after a deferred `BEGIN`, the validator's read would start the transaction's snapshot
+  # in front of the client's first statement. If that statement writes and another writer commits
+  # in between, the upgrade fails with SQLITE_BUSY_SNAPSHOT, which is never retried, where the write
+  # alone would have waited for the lock. A failed validator step (BUSY under the yield mode
+  # returns at once; no extension) also answers false. The caller then falls back to the post-step
+  # column refresh. A yielded BUSY here does not spend the next statement's retry budget:
+  # `on_busy` re-records `yielded_seq` for whichever statement yields next (src/backstop.rs).
+  defp schema_current?(conn, gen, txn_ok?) do
     key = {__MODULE__, :schema_gen, conn}
 
-    if Process.get(key) != gen do
-      with {:ok, stmt, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @schema_check_sql),
-           {:done, _} <- Sqlite3.multi_step(conn, stmt, 1) do
-        Process.put(key, gen)
-      end
+    with false <- Process.get(key) == gen,
+         true <- txn_ok? or autocommit?(conn),
+         {:ok, stmt, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @schema_check_sql),
+         {:done, _} <- Sqlite3.multi_step(conn, stmt, 1) do
+      Process.put(key, gen)
+      true
+    else
+      true -> true
+      _ -> false
     end
-
-    :ok
   end
 
   # The declared types alone, for the two paths that re-read a cached statement's columns after a
@@ -2907,8 +2923,9 @@ defmodule Fathom.Shard.Connection do
          _ = Sqlite3.release(conn, old),
          _ = drop_decoded(conn, old),
          # A describe never steps, so without this a re-prepare after a sibling's DDL compiled
-         # against the stale in-memory schema and returned the old column list.
-         :ok <- ensure_current_schema(conn, Fathom.Shard.SchemaGen.current()),
+         # against the stale in-memory schema and returned the old column list. If the schema
+         # cannot be validated the entry is still re-marked -1 below, so the next execute refreshes.
+         _ = schema_current?(conn, Fathom.Shard.SchemaGen.current(), true),
          {:ok, fresh} <- prepare_retrying(conn, canonical, nil),
          {:ok, cols} <- Sqlite3.columns(conn, fresh) do
       # Before re-reading the cache: the probe runs through it and may insert its own entry.

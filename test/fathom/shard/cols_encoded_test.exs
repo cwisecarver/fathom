@@ -207,8 +207,11 @@ defmodule Fathom.Shard.ColsEncodedTest do
       {a, b} = open_pair()
       create_d(a)
       {:ok, _} = run(a, "INSERT INTO d (id) VALUES (1)")
-      # b loads the five-column schema.
+      # b loads the five-column schema, and caches BEGIN/COMMIT: a cached BEGIN is a hit, so the
+      # in-transaction test below reaches its miss with the schema still unvalidated.
+      {:ok, _} = run(b, "BEGIN")
       {:ok, _} = run(b, "SELECT id FROM d")
+      {:ok, _} = run(b, "COMMIT")
       {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
       %{b: b}
     end
@@ -229,6 +232,28 @@ defmodule Fathom.Shard.ColsEncodedTest do
       assert {:ok, %Filo.Describe{cols: cols}} = ShardExecutor.describe(b, "SELECT * FROM d")
       assert length(cols) == 6
       assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+    end
+
+    # Inside an open transaction the miss does NOT run the schema validator (its read would start
+    # the snapshot in front of the client's first write, risking SQLITE_BUSY_SNAPSHOT); the entry
+    # is stamped stale instead and the columns are re-read after the step. This pins that
+    # fallback: with the entry stamped current and no refresh, it reports the stale five columns.
+    test "inside a transaction the post-step refresh corrects the columns", %{b: b} do
+      {:ok, _} = run(b, "BEGIN")
+
+      for _ <- 1..2 do
+        assert {:ok, %StmtResult{cols: cols, rows: [row]} = r} = run(b, "SELECT * FROM d")
+
+        assert length(cols) == length(row),
+               "#{length(cols)} column names over #{length(row)} values"
+
+        assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+        assert wire(r) == wire(%{r | cols_encoded: nil})
+      end
+
+      {:ok, _} = run(b, "COMMIT")
+      assert {:ok, %StmtResult{cols: cols}} = run(b, "SELECT * FROM d")
+      assert length(cols) == 6
     end
   end
 
