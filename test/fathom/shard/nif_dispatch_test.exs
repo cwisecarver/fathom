@@ -220,6 +220,12 @@ defmodule Fathom.Shard.NifDispatchTest do
     # re-reads the columns after the step: `multi_step` + `columns` + one probe step for the
     # declared types = 3. The same-shard pin (2026-08-26 #7) proves the post-step read is still
     # right when the schema DID change.
+    #
+    # The FIRST stale statement on a connection also validates its schema (2026-12-13: a cache
+    # miss or an in-transaction refresh after a sibling's DDL reported pre-DDL columns): one
+    # `transaction_status` (the validator never runs inside a transaction) and one step of
+    # `SELECT 1 FROM sqlite_schema LIMIT 0`. That is once per connection per bump, so a second
+    # stale statement is back to 3.
     test "another shard's DDL costs a cached statement 3 dispatches, not a re-prepare", %{
       conn: conn
     } do
@@ -238,16 +244,22 @@ defmodule Fathom.Shard.NifDispatchTest do
       on_exit(fn -> ShardExecutor.close(a) end)
 
       select = stmt("SELECT k, v FROM kv WHERE k = 1")
-      {:ok, _} = ShardExecutor.execute(conn, select)
-      {:ok, _} = ShardExecutor.execute(conn, select)
+      other_select = stmt("SELECT v FROM kv WHERE k = 2")
+
+      for s <- [select, other_select, select, other_select],
+          do: {:ok, _} = ShardExecutor.execute(conn, s)
 
       {:ok, _} = ShardExecutor.execute(a, stmt("CREATE TABLE unrelated (x)"))
 
       {res, total, by_fun} = count(fn -> ShardExecutor.execute(conn, select) end)
 
       assert {:ok, %StmtResult{cols: [_, _]}} = res
-      # The post-step column re-read, plus one step of the (already cached) statement probe that
-      # re-reads the declared types: a refresh can keep a name and change its type.
+      # The validator (once per connection per bump), then the post-step column re-read plus one
+      # step of the (already cached) statement probe that re-reads the declared types: a refresh
+      # can keep a name and change its type.
+      assert {total, by_fun} == {5, %{multi_step: 3, columns: 1, transaction_status: 1}}
+
+      {_, total, by_fun} = count(fn -> ShardExecutor.execute(conn, other_select) end)
       assert {total, by_fun} == {3, %{multi_step: 2, columns: 1}}
 
       # The refresh is one-shot: the next execution is the ordinary 1-dispatch hit.

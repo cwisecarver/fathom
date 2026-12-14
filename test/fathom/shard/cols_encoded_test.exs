@@ -207,11 +207,8 @@ defmodule Fathom.Shard.ColsEncodedTest do
       {a, b} = open_pair()
       create_d(a)
       {:ok, _} = run(a, "INSERT INTO d (id) VALUES (1)")
-      # b loads the five-column schema, and caches BEGIN/COMMIT: a cached BEGIN is a hit, so the
-      # in-transaction test below reaches its miss with the schema still unvalidated.
-      {:ok, _} = run(b, "BEGIN")
+      # b loads the five-column schema.
       {:ok, _} = run(b, "SELECT id FROM d")
-      {:ok, _} = run(b, "COMMIT")
       {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
       %{b: b}
     end
@@ -233,27 +230,62 @@ defmodule Fathom.Shard.ColsEncodedTest do
       assert length(cols) == 6
       assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
     end
+  end
 
-    # Inside an open transaction the miss does NOT run the schema validator (its read would start
-    # the snapshot in front of the client's first write, risking SQLITE_BUSY_SNAPSHOT); the entry
-    # is stamped stale instead and the columns are re-read after the step. This pins that
-    # fallback: with the entry stamped current and no refresh, it reports the stale five columns.
-    test "inside a transaction the post-step refresh corrects the columns", %{b: b} do
-      {:ok, _} = run(b, "BEGIN")
+  # Inside an open transaction a miss does NOT run the schema validator (its read would start the
+  # snapshot in front of the client's first write, risking SQLITE_BUSY_SNAPSHOT); the entry is
+  # stamped stale instead and the columns are re-read after the step. b's deferred BEGIN runs
+  # before a's DDL, so its snapshot starts AFTER it while b's in-memory schema is still stale. This
+  # pins that fallback: with the entry stamped current and no refresh, it reports five columns.
+  test "a miss inside a transaction begun before a sibling's DDL reports the new columns" do
+    {a, b} = open_pair()
+    create_d(a)
+    {:ok, _} = run(a, "INSERT INTO d (id) VALUES (1)")
+    {:ok, _} = run(b, "SELECT id FROM d")
+    {:ok, _} = run(b, "BEGIN")
+    {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
 
-      for _ <- 1..2 do
-        assert {:ok, %StmtResult{cols: cols, rows: [row]} = r} = run(b, "SELECT * FROM d")
+    for _ <- 1..2 do
+      assert {:ok, %StmtResult{cols: cols, rows: [row]} = r} = run(b, "SELECT * FROM d")
 
-        assert length(cols) == length(row),
-               "#{length(cols)} column names over #{length(row)} values"
+      assert length(cols) == length(row),
+             "#{length(cols)} column names over #{length(row)} values"
 
-        assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
-        assert wire(r) == wire(%{r | cols_encoded: nil})
-      end
+      assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+      assert wire(r) == wire(%{r | cols_encoded: nil})
+    end
 
-      {:ok, _} = run(b, "COMMIT")
-      assert {:ok, %StmtResult{cols: cols}} = run(b, "SELECT * FROM d")
-      assert length(cols) == 6
+    {:ok, _} = run(b, "COMMIT")
+    assert {:ok, %StmtResult{cols: cols}} = run(b, "SELECT * FROM d")
+    assert length(cols) == 6
+  end
+
+  # b's transaction takes its snapshot BEFORE a's DDL commits (WAL lets the writer proceed), so a
+  # statement b first runs inside it compiles, steps and reports the OLD five columns, correctly
+  # for that snapshot. Symptom this pins: the post-step refresh stamped those columns with the
+  # CURRENT generation, so after COMMIT the next execution took the plain hit path and reported
+  # five names while the statement, recompiled at step, returned six values. Never refreshed.
+  test "columns read inside a snapshot older than a sibling's DDL are not trusted after it" do
+    {a, b} = open_pair()
+    create_d(a)
+    {:ok, _} = run(a, "INSERT INTO d (id) VALUES (1)")
+
+    {:ok, _} = run(b, "BEGIN")
+    {:ok, _} = run(b, "SELECT id FROM d")
+    {:ok, _} = run(a, "ALTER TABLE d ADD COLUMN ts timestamp")
+
+    assert {:ok, %StmtResult{cols: in_txn, rows: [row]}} = run(b, "SELECT * FROM d")
+    assert length(in_txn) == 5 and length(row) == 5, "the snapshot did not predate the ALTER"
+    {:ok, _} = run(b, "COMMIT")
+
+    for _ <- 1..2 do
+      assert {:ok, %StmtResult{cols: cols, rows: [row]} = r} = run(b, "SELECT * FROM d")
+
+      assert length(cols) == length(row),
+             "#{length(cols)} column names over #{length(row)} values"
+
+      assert List.last(cols) == %{name: "ts", decltype: "timestamp"}
+      assert wire(r) == wire(%{r | cols_encoded: nil})
     end
   end
 

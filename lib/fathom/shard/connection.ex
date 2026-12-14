@@ -1933,6 +1933,20 @@ defmodule Fathom.Shard.Connection do
 
   defp reset_if_abandoned(_stmt, result), do: result
 
+  @stmt_probe_sql "SELECT fathom_stmt_memused(?1), fathom_stmt_decltypes(?1)"
+  # A statement whose step runs SQLite's schema-cookie check (`OP_Transaction`), so a connection
+  # holding a stale in-memory schema reloads it. `PRAGMA schema_version` does NOT do this
+  # (measured: the next prepare still saw the pre-ALTER table).
+  @schema_check_sql "SELECT 1 FROM sqlite_schema LIMIT 0"
+  # fathom's own one-row statements: never measured, never schema-checked in front of. For
+  # `fathom_busy_retry_ms()` that is a correctness rule (see `stmt_probe/2`).
+  @internal_sqls [
+    @stmt_probe_sql,
+    @schema_check_sql,
+    "SELECT fathom_busy_retry_ms()",
+    "SELECT fathom_conn_state()"
+  ]
+
   # Re-read the column list now that the statement has stepped, and correct the cache entry so the
   # next execution takes the ordinary hit path. Falls back to the pre-step list if the read fails —
   # degrading to the old (possibly stale) answer rather than failing a query that already succeeded.
@@ -1952,7 +1966,24 @@ defmodule Fathom.Shard.Connection do
         case Process.get(key) do
           {seq, %{^sql => {^stmt, stamp, _old_gen, bytes, packed}} = cache} ->
             {canonical, _cols, _meta, _enc} = decoded(conn, stmt, packed, sql)
-            entry = {stmt, stamp, gen, bytes, pack(cols, decltypes, encoded)}
+            # Inside a transaction the columns are the SNAPSHOT's, and the snapshot may predate
+            # `gen`: a sibling's DDL can commit while this connection holds an open read
+            # transaction (WAL). Stamped `gen`, those pre-DDL columns were trusted after COMMIT
+            # while the statement recompiled to the new schema at step (five names over six
+            # values, never refreshed; `cols_encoded_test`). So stamp the generation this
+            # connection last validated OUTSIDE a transaction (`schema_current?/3`): any
+            # transaction snapshot began after that, so it holds every DDL up to it. Outside a
+            # transaction that is `gen` itself, because `cached_stmt/3` validated at `gen` just
+            # before this step; it is older only when that validation failed, and then the entry
+            # simply refreshes again. No `autocommit?` read here: it is a dirty dispatch per
+            # refresh, and the recorded value is right either way. fathom's own statements have
+            # fixed columns and are never validated in front of, so they take `gen`.
+            stamp_gen =
+              if sql in @internal_sqls,
+                do: gen,
+                else: Process.get({__MODULE__, :schema_gen, conn}, -1)
+
+            entry = {stmt, stamp, stamp_gen, bytes, pack(cols, decltypes, encoded)}
             Process.put(key, {seq, Map.put(cache, canonical, entry)})
             put_decoded(conn, stmt, {canonical, cols, meta, encoded})
 
@@ -1995,19 +2026,6 @@ defmodule Fathom.Shard.Connection do
   # statement wider than the budget still caches. Only SQLite's side is counted: the BEAM side is a
   # few hundred bytes per entry beside it.
   @stmt_cache_bytes_default 256 * 1024
-  @stmt_probe_sql "SELECT fathom_stmt_memused(?1), fathom_stmt_decltypes(?1)"
-  # A statement whose step runs SQLite's schema-cookie check (`OP_Transaction`), so a connection
-  # holding a stale in-memory schema reloads it. `PRAGMA schema_version` does NOT do this
-  # (measured: the next prepare still saw the pre-ALTER table).
-  @schema_check_sql "SELECT 1 FROM sqlite_schema LIMIT 0"
-  # fathom's own one-row statements: never measured, never schema-checked in front of. For
-  # `fathom_busy_retry_ms()` that is a correctness rule (see `stmt_probe/2`).
-  @internal_sqls [
-    @stmt_probe_sql,
-    @schema_check_sql,
-    "SELECT fathom_busy_retry_ms()",
-    "SELECT fathom_conn_state()"
-  ]
 
   @typedoc "A result column with its declared type (nil for an expression or an undeclared column)."
   @type col_meta :: %{name: String.t(), decltype: String.t() | nil}
@@ -2094,8 +2112,13 @@ defmodule Fathom.Shard.Connection do
       #     schema is itself stale until a step re-reads it.
       #
       # The entry is deliberately NOT re-stamped here: if the step then fails, the entry stays
-      # stale and the next hit refreshes again. `refreshed_columns/5` re-stamps it with `gen`.
+      # stale and the next hit refreshes again. `refreshed_columns/5` re-stamps it.
+      #
+      # Outside a transaction this also validates the connection's schema (once per bump): that
+      # validated generation is what a refresh INSIDE a transaction may stamp, and on a stream
+      # that runs every statement in a transaction the cached BEGIN is the hit that advances it.
       %{^sql => {stmt, _stamp, _older_gen, _bytes, packed}} ->
+        unless sql in @internal_sqls, do: schema_current?(conn, gen, false)
         {_canonical, cols, meta, enc} = decoded(conn, stmt, packed, sql)
         {:ok, stmt, cols, meta, enc, gen}
 
@@ -2191,28 +2214,35 @@ defmodule Fathom.Shard.Connection do
   # caller BEFORE this runs, so a DDL racing it only makes the schema newer than recorded). True
   # at once when this process already validated the connection at `gen`: SchemaGen is node-global
   # and bumps on every DDL, so the validator step runs once per connection per bump, and only on a
-  # cache miss or a describe re-prepare.
+  # cache miss, a stale hit or a describe re-prepare.
   #
-  # NOT inside an open transaction unless `txn_ok?` (describe, which has no other way to be
-  # right): after a deferred `BEGIN`, the validator's read would start the transaction's snapshot
-  # in front of the client's first statement. If that statement writes and another writer commits
-  # in between, the upgrade fails with SQLITE_BUSY_SNAPSHOT, which is never retried, where the write
-  # alone would have waited for the lock. A failed validator step (BUSY under the yield mode
-  # returns at once; no extension) also answers false. The caller then falls back to the post-step
-  # column refresh. A yielded BUSY here does not spend the next statement's retry budget:
-  # `on_busy` re-records `yielded_seq` for whichever statement yields next (src/backstop.rs).
+  # The validator steps only outside a transaction, or inside one when `txn_ok?` (describe, which
+  # has no other way to be right): after a deferred `BEGIN`, its read would start the
+  # transaction's snapshot in front of the client's first statement. If that statement writes and
+  # another writer commits in between, the upgrade fails with SQLITE_BUSY_SNAPSHOT, which is never
+  # retried, where the write alone would have waited for the lock. It RECORDS `gen` only outside a
+  # transaction: inside one the snapshot may predate `gen`, and `refreshed_columns/5` stamps the
+  # recorded value as a floor for transaction snapshots. A failed validator step (BUSY under the
+  # yield mode returns at once; no extension) answers false, and the caller falls back to the
+  # post-step column refresh. A yielded BUSY here does not spend the next statement's retry
+  # budget: `on_busy` re-records `yielded_seq` for whichever statement yields next
+  # (src/backstop.rs).
   defp schema_current?(conn, gen, txn_ok?) do
     key = {__MODULE__, :schema_gen, conn}
 
-    with false <- Process.get(key) == gen,
-         true <- txn_ok? or autocommit?(conn),
-         {:ok, stmt, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @schema_check_sql),
-         {:done, _} <- Sqlite3.multi_step(conn, stmt, 1) do
-      Process.put(key, gen)
+    if Process.get(key) == gen do
       true
     else
-      true -> true
-      _ -> false
+      autocommit? = autocommit?(conn)
+
+      with true <- txn_ok? or autocommit?,
+           {:ok, stmt, _cols, _meta, _enc, _refresh} <- cached_stmt(conn, @schema_check_sql),
+           {:done, _} <- Sqlite3.multi_step(conn, stmt, 1) do
+        if autocommit?, do: Process.put(key, gen)
+        true
+      else
+        _ -> false
+      end
     end
   end
 
@@ -2365,7 +2395,7 @@ defmodule Fathom.Shard.Connection do
   @spec detach_statements(reference()) :: term()
   def detach_statements(conn) do
     Process.delete({__MODULE__, :stmt_cols, conn})
-    # The next owner validates the schema on its first miss rather than trusting this one's.
+    # The connection outlives this owner; the next one re-records it in `reset_for_reuse/3`.
     Process.delete({__MODULE__, :schema_gen, conn})
     Process.delete({__MODULE__, :stmt_cache, conn})
   end
@@ -3020,23 +3050,31 @@ defmodule Fathom.Shard.Connection do
 
   @spec reset_for_reuse(reference(), :ro | :rw, keyword()) :: :ok | {:error, term()}
   def reset_for_reuse(conn, scope, opts \\ []) when scope in [:ro, :rw] do
-    with :ok <- rollback_if_open(conn) do
-      # `:rw` re-applies the writable-path pragmas (`configure/1`). `:ro` RE-ASSERTS `query_only=ON`
-      # (expert review 2026-09-18 #13): a `:ro` handle from the WAL-recovery / new-file fallback is
-      # physically READ-WRITE, and its read-only-ness rests SOLELY on `PRAGMA query_only=ON` (see the
-      # open path's `maybe_query_only/2` and the note there). Rollback alone left that unenforced on
-      # reuse — safe only because `ShardExecutor` denies the `query_only` pragma to tenants, but a
-      # trust boundary must not rest on a single upstream guard.
-      #
-      # Both are ONE `Sqlite3.execute` batch that starts with the schema reload (expert review
-      # 2026-10-01 perf #24): every exqlite call is a dirty-IO NIF dispatch on a pool sized to the
-      # core count, and the separate calls were ~7 per reuse. Measured on a warm handle (2026-10-01,
-      # 3,000 samples): 19 us separate vs 7 us batched.
-      #
-      # `opts[:deferred_sync?]` picks the `:rw` sync mode, exactly as `open/2`'s option does.
-      if scope == :rw,
-        do: reconfigure_for_reuse(conn, Keyword.get(opts, :deferred_sync?, false)),
-        else: ro_reuse(conn)
+    # Read before the reload, as `open/2` does: both reuse batches below step a `sqlite_schema` read
+    # after the rollback, so the schema is at least this new (`schema_current?/3`).
+    gen = Fathom.Shard.SchemaGen.current()
+
+    with :ok <- rollback_if_open(conn),
+         # `:rw` re-applies the writable-path pragmas (`configure/1`). `:ro` RE-ASSERTS `query_only=ON`
+         # (expert review 2026-09-18 #13): a `:ro` handle from the WAL-recovery / new-file fallback is
+         # physically READ-WRITE, and its read-only-ness rests SOLELY on `PRAGMA query_only=ON` (see the
+         # open path's `maybe_query_only/2` and the note there). Rollback alone left that unenforced on
+         # reuse — safe only because `ShardExecutor` denies the `query_only` pragma to tenants, but a
+         # trust boundary must not rest on a single upstream guard.
+         #
+         # Both are ONE `Sqlite3.execute` batch that starts with the schema reload (expert review
+         # 2026-10-01 perf #24): every exqlite call is a dirty-IO NIF dispatch on a pool sized to the
+         # core count, and the separate calls were ~7 per reuse. Measured on a warm handle (2026-10-01,
+         # 3,000 samples): 19 us separate vs 7 us batched.
+         #
+         # `opts[:deferred_sync?]` picks the `:rw` sync mode, exactly as `open/2`'s option does.
+         :ok <-
+           if(scope == :rw,
+             do: reconfigure_for_reuse(conn, Keyword.get(opts, :deferred_sync?, false)),
+             else: ro_reuse(conn)
+           ) do
+      Process.put({__MODULE__, :schema_gen, conn}, gen)
+      :ok
     end
   end
 
