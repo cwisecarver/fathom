@@ -40,8 +40,7 @@ Deleting a tenant deletes a file. Forking one is a copy.
   tenants. A leak requires opening the wrong *file*, not forgetting a filter.
 - **Delete and export are file operations.** GDPR erasure is a purge of every stored
   object, not a `deleted_at` flag you hope nothing else reads. Portability is a download.
-- **Forking a tenant is a copy.** Clone production into staging in one object copy —
-  measured ~21× faster than migrating a fresh shard.
+- **Forking a tenant is a copy.** Clone production into staging in one object copy.
 - **One writer per tenant, enforced by a lease; a quorum behind every write.** Cross-node
   safety goes through S3, and each commit reaches 2 of 3 followers before the client gets an
   ack. There is no consensus system to operate.
@@ -56,17 +55,53 @@ docs say so.
 | Claim | Measured | Evidence |
 |---|---|---|
 | Tenant density | **29,956 shards held across 3 nodes** (of 30,000 minted — 0.15% drops), ~16 KiB RSS each idle, spread 1.22×; stress-pushed to 105,530 held | [`fleet-density-2026-07-10.md`](docs/reviews/fleet-density-2026-07-10.md), [`served-data-2026-07-23.md`](docs/reviews/served-data-2026-07-23.md) |
-| Throughput, replication on | **1,024 tenants, 4,343 txn/s, zero errors, p99 385 ms**, every commit quorum-replicated (5-node rig on one VM) | [`tpc-fleet-repl-on-2026-10-30.md`](docs/reviews/tpc-fleet-repl-on-2026-10-30.md) |
+| Throughput, replication on | **1,024 tenants, 4,407 / 4,437 txn/s over two runs, zero errors, p99 389 / 359 ms**, every commit quorum-replicated. This is a 5-node rig on one 12-core VM, and the VM runs out of CPU at about this rate | [`rig-validation-2026-11-07.md`](docs/reviews/rig-validation-2026-11-07.md), [`tpc-fleet-ceiling-2026-11-11.md`](docs/reviews/tpc-fleet-ceiling-2026-11-11.md) |
 | Correctness under faults | Our own Jepsen test (Elle, strict serializability) with power loss, kills, pauses, partitions and S3 cuts: **clean on the latest Tier 0 gate**, every tenant writing again within 3 s of the faults healing. It has found 11 bugs on the way; all are fixed. One later single-run lineage anomaly (2026-11-14) is unattributed and has not recurred in about 46 traced hard-mix runs; it now fails closed instead of losing writes, and is traced for next time: [`runbooks/lock-lineage-forensics.md`](docs/runbooks/lock-lineage-forensics.md) | [`jepsen-2026-11-09.md`](docs/reviews/jepsen-2026-11-09.md), [`jepsen-2026-10-29.md`](docs/reviews/jepsen-2026-10-29.md) |
-| Autonomous rebalancing | Against a genuine imbalance, the policy proposed a move and the control loop ran the handoff **autonomously** (warm → pin → LB flip → drain), isolation intact | [`chaos-run-2026-07-09.md`](docs/reviews/chaos-run-2026-07-09.md) |
+| Autonomous rebalancing | Against a genuine imbalance, the policy proposed a move and the control loop ran the handoff **autonomously** (pin → LB flip → drain), isolation intact | [`chaos-run-2026-07-09.md`](docs/reviews/chaos-run-2026-07-09.md) |
 | Node-loss RPO | **~0 with replication on**: `chaos.sh rpo` kills the owner of an acked write that never reached S3, and the new owner pulls it from a follower | [`a2-quorum-replication.md`](docs/a2-quorum-replication.md) |
 | Cold-open latency | **~1 S3 round-trip** — 26 / 70 / 133 ms at 10 / 30 / 60 ms one-way | [`latency-cost-2026-07-23.md`](docs/reviews/latency-cost-2026-07-23.md) |
 | vs. Turso's own server | **On par per-DB** against `sqld` on the same box and wire — while carrying the lease fence and multi-tenant routing | [`turso-headtohead-2026-07-10.md`](docs/reviews/turso-headtohead-2026-07-10.md) |
 
-**How much has to change in your app?** In a Django app built on fathom, the entire
-tenancy story — runtime shard-alias registration, a fail-closed database router, and a
-`shard_id=` queryset kwarg — costs **~300 lines**, and the domain models need no fathom
-imports at all. See [`docs/quickstart-django.md`](docs/quickstart-django.md).
+**How much has to change in your app?** For Django, the tenancy code is a package,
+[`django-fathom`](https://github.com/cwisecarver/django-fathom): Django's own SQLite backend
+with the driver swapped, a fail-closed database router, runtime shard aliases, and a
+`shard_id=` queryset kwarg. An app sets `DATABASE_ROUTERS`, puts `TenantManager` on its
+models, and names the shard in its queries. Django's own test suite was compared against
+stock SQLite on 2026-12-12 (19,784 tests on 6.1.4, 18,240 on 5.2.20); the differences that
+remain are listed in [`docs/quickstart-django.md`](docs/quickstart-django.md).
+
+## Status and limits
+
+Fathom is at 0.4.1 and MIT licensed. It has not run in production yet. Every number above
+comes from the benchmark harness or the chaos rig, and the rig is five nodes on one VM. The
+run on separate machines is planned and not done
+([`docs/a2-bare-metal-plan.md`](docs/a2-bare-metal-plan.md)).
+
+It is built for many small tenants doing OLTP, most of them idle at any moment. It is the
+wrong tool for these:
+
+- **One big database, or analytics over one big table.** A shard is capped at 4 GiB by
+  default (`SHARD_MAX_BYTES`), which keeps it under S3's 5 GiB single-PUT limit.
+- **Many concurrent writers to one tenant.** A shard is one SQLite file with one writer at
+  a time. Past about ten concurrent writers on one file, writes start failing with `BUSY`
+  instead of slowing down. That is SQLite's behaviour, measured without fathom in the path
+  ([`single-shard-write-convoy-2026-08-13.md`](docs/reviews/single-shard-write-convoy-2026-08-13.md)).
+  The answer is more shards, not more writers per shard.
+- **Queries or transactions across tenants.** Each tenant is a separate file. There is no
+  cross-shard join.
+- **Multi-region.** Every node depends on one bucket's region. Multi-region affinity is not
+  built, and followers a region away have only been emulated
+  ([`cross-region-quorum-2026-10-30.md`](docs/reviews/cross-region-quorum-2026-10-30.md)).
+
+Things to know before relying on it:
+
+- An idle tenant's first request pays about one S3 round trip to pull its file.
+- On a bucket with versioning on, erasing a tenant is complete only after a lifecycle rule
+  expires the noncurrent versions ([`docs/tenant-lifecycle.md`](docs/tenant-lifecycle.md)).
+- The Jepsen test is our own, run on the one-VM rig against MinIO. It is not an official
+  Jepsen analysis, and it has not run against real AWS S3.
+- `django-fathom` installs from git, not PyPI, and needs Python 3.12 or 3.13 and Django 5.2
+  or later.
 
 ## How it works
 
@@ -175,7 +210,20 @@ Full story: [`docs/tenant-lifecycle.md`](docs/tenant-lifecycle.md).
 
 ### Control-plane API & admin dashboard
 
-A JSON control plane under `/api` (on `:4000`, separate from the Hrana data port) lets a platform operator create/list/get/delete tenants, suspend/resume, fork, flush, mint/rotate/revoke tokens, manage snapshots/restore, and read `/api/migrations/status` (the deploy gate a CI/CD reads). It's guarded by **scoped API keys** (`read < manage < destroy`, `mix fathom.apikey`) with the shared admin BasicAuth as a legacy fallback, a per-IP brute-force / rate-limit throttle, and an append-only audit trail of every mutating action. The realtime `/admin` LiveView dashboard rides the same auth — see [`docs/runbooks/admin-dashboard.md`](docs/runbooks/admin-dashboard.md).
+A JSON control plane under `/api` (on `:4000`, separate from the Hrana data port) lets a platform operator create/list/get/delete tenants, suspend/resume, fork, flush, mint/rotate/revoke tokens, manage snapshots/restore, and read `/api/migrations/status` (the deploy gate a CI/CD reads). It's guarded by **scoped API keys** (`read < manage < destroy`, `mix fathom.apikey`) with the shared admin BasicAuth as a legacy fallback, a per-IP brute-force / rate-limit throttle, and an append-only audit trail of every mutating action. The `/admin` dashboard is a Phoenix LiveView app behind the same auth, and its pages update live. There are ten:
+
+- **Overview**: queries per second, p99, open and dirty shards, the oldest unflushed write, the hottest shards, S3 stats, and Hrana 2xx/4xx/5xx counts.
+- **Shards**: the hot shards on this node, and the fleet's hot set with the node serving each.
+- **One shard**: its directory row, lease holder, coordinator state, load samples, LB pin and token ledger.
+- **Directory**: filter and page through every tenant, then suspend, resume, delete or export one.
+- **Migrations**: the fleet HEAD, laggards, quarantined shards, a burndown, release history and failed jobs.
+- **Durability**: alarms, replication ack latency (p50/p95/p99), backups, and the dirtiest shards.
+- **Rebalancer**: pins, pending handoffs and the recent decisions.
+- **Cluster**: lease health, with lease and quarantine events.
+- **Query**: an SQL console against any shard. It runs writes and DDL too, so treat it as root.
+- **Audit**: the trail of every mutating action.
+
+Forking, tokens and snapshots are API-only. Setup and credentials are in [`docs/runbooks/admin-dashboard.md`](docs/runbooks/admin-dashboard.md).
 
 ### Live WAL replication (A2)
 
@@ -183,7 +231,7 @@ A JSON control plane under `/api` (on `:4000`, separate from the Hrana data port
 
 ### Dynamic rebalancing (Phase 2, B1)
 
-`Fathom.Rebalancer.*` moves a persistently-hot shard off an overloaded node by layering a per-subdomain exception table on the LB's consistent hash. Each node **reports** its hot set to Postgres; an Oban cron fleet-singleton **decides** (hotness = an absolute q/s floor or `K×p99`, never `K×median`, with anti-flap + cooldown + an improvement guard) and enqueues a **handoff** — warm the target → pin the override + reload the LB map → drain the source's lease → the target acquires. All gates are **off by default**; the enable path is [`docs/runbooks/rebalancer.md`](docs/runbooks/rebalancer.md). Proven live on the chaos rig. Full story: [`docs/rebalancing.md`](docs/rebalancing.md).
+`Fathom.Rebalancer.*` moves a persistently-hot shard off an overloaded node by layering a per-subdomain exception table on the LB's consistent hash. Each node **reports** its hot set to Postgres; an Oban cron fleet-singleton **decides** (hotness = an absolute q/s floor or `K×p99`, never `K×median`, with anti-flap + cooldown + an improvement guard) and enqueues a **handoff**: pin the override + reload the LB map → drain the source's lease → the target acquires. All gates are **off by default**; the enable path is [`docs/runbooks/rebalancer.md`](docs/runbooks/rebalancer.md). Proven live on the chaos rig. Full story: [`docs/rebalancing.md`](docs/rebalancing.md).
 
 ### Bench and scale harnesses
 

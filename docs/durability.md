@@ -32,7 +32,7 @@ durability PUTs track *writes*, not open-shard count. Two things trigger a flush
    **consistent snapshot** of the live database (via SQLite's online backup — writers stay active)
    and uploads it, **without** dropping the local copy or releasing the lease. This is what **bounds
    the RPO** for hot shards. Set the interval to `0` for idle-only. (It's a **full-file** snapshot
-   each interval. **Incremental WAL streaming — A2 — is BUILT and on `main`**, off by default; it
+   each interval. **Incremental WAL streaming — A2 — is BUILT and on by default in prod** (off in dev/test); it
    is what pushes the RPO toward zero for a continuously-hot shard. See
    [`a2-quorum-replication.md`](a2-quorum-replication.md).)
 

@@ -116,7 +116,9 @@ what actually shipped (some plan assumptions were superseded).
   run before switching.
 - **[a2-bare-metal-plan.md](a2-bare-metal-plan.md)** — **the one plan here that has NOT been run.**
   Every A2 number on record comes from five nodes sharing one 12-vCPU VM; this measures whether the
-  ≤256-tenant replication ceiling belongs to fathom or to the rig. Blocked on hardware.
+  rig's replication ceiling belongs to fathom or to the rig. (The plan was written when that ceiling
+  was 256 tenants; 1,024 run clean now and the VM runs out of CPU at about 4.3k txn/s.) Blocked on
+  hardware.
 - **[a2-quorum-replication.md](a2-quorum-replication.md)** — Phase 2 A2 in full: replicate-before-ack
   (the Waterpark quorum shape) as the answer to node-loss RPO, and why CRDT/OT cannot work over
   opaque tenant SQL. **Built and on by default in prod since 2026-08-29** (off in
